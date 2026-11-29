@@ -168,6 +168,45 @@ async function validateJournalWorkflow(browser) {
     const crew = page.getByRole("region", { name: "Équipe et invités", exact: true });
     await crew.getByRole("checkbox", { name: /Membre fictif Alpha/u }).waitFor();
     assert.equal(await page.getByLabel("Participants", { exact: true }).inputValue(), "Membre fictif Alpha, Membre fictif Beta");
+    // Vérifier le contraste réellement calculé, y compris aux deux extrémités
+    // du dégradé papier, pour éviter de réintroduire une encre prévue pour fond sombre.
+    const contrastChecks = await page.locator(".meetings-view .data-toolbar h3, .meetings-view .data-toolbar p, .meeting-setup > div > .data-kicker").evaluateAll((elements) => {
+      function rgba(value) {
+        const channels = value.match(/[\d.]+/gu)?.map(Number);
+        return channels?.length >= 3 ? { rgb: channels.slice(0, 3), alpha: channels[3] ?? 1 } : null;
+      }
+      function luminance(rgb) {
+        const linear = rgb.map((channel) => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+      }
+      return elements.map((element) => {
+        const foreground = rgba(getComputedStyle(element).color);
+        let backgrounds = [];
+        for (let surface = element; surface; surface = surface.parentElement) {
+          const style = getComputedStyle(surface);
+          if (style.backgroundImage !== "none") {
+            backgrounds = (style.backgroundImage.match(/rgba?\([^)]*\)/gu) || []).map(rgba).filter((color) => color?.alpha === 1);
+            if (!backgrounds.length) throw new Error("Fond de lecture non vérifiable.");
+            break;
+          }
+          const color = rgba(style.backgroundColor);
+          if (color?.alpha === 1) { backgrounds = [color]; break; }
+        }
+        if (!foreground || foreground.alpha !== 1 || !backgrounds.length) throw new Error("Couleurs de lecture non vérifiables.");
+        const front = luminance(foreground.rgb);
+        const ratio = Math.min(...backgrounds.map((background) => {
+          const back = luminance(background.rgb);
+          return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+        }));
+        return { text: element.textContent.trim(), ratio };
+      });
+    });
+    assert.equal(contrastChecks.length, 4);
+    for (const check of contrastChecks) assert.ok(check.ratio >= 4.5, "Contraste insuffisant : " + check.text + " (" + check.ratio.toFixed(2) + ":1)");
+    console.log("RESULTAT_CONTRASTE_ESCALES " + JSON.stringify(contrastChecks.map((check) => ({ ...check, ratio: Number(check.ratio.toFixed(2)) }))));
     await crew.scrollIntoViewIfNeeded();
     await shot(page, "preparation-equipe-fictive");
     const manual = page.locator(".meeting-card").filter({ has: page.getByRole("heading", { name: "Journal manuel fictif", exact: true }) });
@@ -220,7 +259,7 @@ async function validateJournalWorkflow(browser) {
     assert.deepEqual(oldJobs, []);
     assert.deepEqual(transcriptionCalls, []);
     assert.deepEqual(errors, []);
-    console.log("RESULTAT_PARCOURS_JOURNAL " + JSON.stringify({ manualJournalValidatable: true, closedJournalCannotValidate: true, journalFrozenDuringWrites: true, unsavedDraftPreserved: true, targetMeetingSelected: true, originalAudioPreloaded: true, oldJobNotPresented: true, manualAudioCancelsPreload: true, crewFictive: true, modelsTested: false, microphoneTested: false }));
+    console.log("RESULTAT_PARCOURS_JOURNAL " + JSON.stringify({ manualJournalValidatable: true, meetingTextContrast: true, closedJournalCannotValidate: true, journalFrozenDuringWrites: true, unsavedDraftPreserved: true, targetMeetingSelected: true, originalAudioPreloaded: true, oldJobNotPresented: true, manualAudioCancelsPreload: true, crewFictive: true, modelsTested: false, microphoneTested: false }));
   } catch (error) {
     await shot(page, "echec-parcours-journal");
     throw error;

@@ -154,3 +154,8 @@
 .workflow-layout .documents-view > section { padding: 18px 0; border-top: 1px solid #bd9a60; }
 
 .workflow-layout .generic-view { color: #243b43; background: #efe0bd; }
+
+/* Encre lisible sur le papier des escales et du journal. */
+.workflow-layout .meetings-view .data-toolbar { color: #243b43; }
+.workflow-layout .meetings-view .data-toolbar p { color: #675438; }
+.workflow-layout .meetings-view .data-kicker { color: #5b482e !important; }

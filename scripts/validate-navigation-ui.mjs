@@ -65,7 +65,7 @@ async function prepare(browser) {
     else if (pathname === "/api/water-seven/deposit") { documents.push({ id: "document-fictif", fileName: "note_fictive.txt", source: "Water Seven", category: "Note", size: "12 o", reviewStatus: "à valider", relativePath: "entree-fictive/note.txt" }); body = { ok: true }; status = 201; }
     else if (pathname === "/api/documents/validate") { const value = request.postDataJSON(); Object.assign(documents[0], { reviewStatus: "validé", projectSlug: value.projectSlug, projectName: "Projet fictif Alpha" }); body = { ok: true }; }
     else if (pathname === "/api/search") body = { results: projects.map((item) => ({ projectSlug: item.slug, relativePath: "journal_de_bord_exporte.md", fileName: "journal_de_bord_exporte.md", snippet: "Compte rendu fictif" })) };
-    else if (pathname === "/api/search/read") body = { relativePath: "journal_de_bord_exporte.md", fileName: "journal_de_bord_exporte.md", content: "# Compte rendu fictif " + url.searchParams.get("projectSlug") + "\\n\\n- Une action fictive\\n- Une question\\n\\n![Image distante](https://example.invalid/pixel)\\n<img src='https://example.invalid/private-pixel'>\\n<script>texte fictif</script>" };
+    else if (pathname === "/api/search/read") body = { relativePath: "journal_de_bord_exporte.md", fileName: "journal_de_bord_exporte.md", content: "# Compte rendu fictif " + url.searchParams.get("projectSlug") + "\n\n- Une action fictive\n- Une question\n\n![Image distante](https://example.invalid/pixel)\n<img src='https://example.invalid/private-pixel'>\n<script>texte fictif</script>" };
     else if (pathname === "/api/transcription/escales") body = { escales: [] };
     await route.fulfill({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:5173", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" }, body: JSON.stringify(body) });
   });
@@ -160,6 +160,7 @@ try {
   assert.equal(await pending.locator(".document-card").count(), 1);
   await pending.getByRole("button", { name: "Valider le classement", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "maintenant rangé" }).waitFor();
+  await pending.locator(".document-card").waitFor({ state: "detached" });
   assert.equal(await pending.locator(".document-card").count(), 0);
   assert.equal(await page.getByRole("region", { name: "Documents classés dans le Coffre", exact: true }).locator(".document-card").count(), 1);
   await selector.selectOption("longuevue");

@@ -1211,6 +1211,11 @@ test("équipage API : contrôles d’accès, révisions et historique des partic
     assert.equal(saved.status, 200);
     const current = await saved.json();
     assert.equal(current.members.length, 2);
+    const project = await fetch("http://127.0.0.1:8010/api/projects", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Île fictive équipage" }),
+    });
+    assert.equal(project.status, 201);
     const meeting = await fetch("http://127.0.0.1:8010/api/meetings/export", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ projectName: "Île fictive équipage", title: "Réunion fictive", meetingDate: "2026-01-01", meetingType: "réunion", participants: "Membre fictif Alpha, Invité fictif" }),

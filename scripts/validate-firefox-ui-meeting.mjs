@@ -93,6 +93,7 @@ try {
     body: JSON.stringify({ revision: "absent", members: [{ name: "Intervenant fictif 1", role: "Fonction fictive" }, { name: "Intervenant fictif 2" }] }),
   });
   assert.equal(crewSeed.status, 200);
+  await crewSeed.arrayBuffer();
 
 
   const launchBrowser = () => firefox.launch({

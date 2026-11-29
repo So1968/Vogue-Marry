@@ -157,9 +157,11 @@ try {
   await page.locator('input[type="file"]').setInputFiles({ name: "note_fictive.txt", mimeType: "text/plain", buffer: Buffer.from("Note fictive") });
   await page.getByRole("status").filter({ hasText: "À classer" }).waitFor();
   const pending = page.getByRole("region", { name: "Documents à classer", exact: true });
+  await pending.locator(".document-card").first().waitFor();
   assert.equal(await pending.locator(".document-card").count(), 1);
   await pending.getByRole("button", { name: "Valider le classement", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "maintenant rangé" }).waitFor();
+  await page.getByRole("region", { name: "Documents classés dans le Coffre", exact: true }).locator(".document-card").first().waitFor();
   await pending.locator(".document-card").waitFor({ state: "detached" });
   assert.equal(await pending.locator(".document-card").count(), 0);
   assert.equal(await page.getByRole("region", { name: "Documents classés dans le Coffre", exact: true }).locator(".document-card").count(), 1);

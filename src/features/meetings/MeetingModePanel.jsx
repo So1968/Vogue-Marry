@@ -1,3 +1,5 @@
+import CrewSelector from "./CrewSelector.jsx";
+import { mergeParticipants } from "./crew-model.js";
 import { useEffect, useRef, useState } from "react";
 import MeetingMode from "../../components/MeetingMode.jsx";
 import { exportMeeting, saveMeetingMarkers, uploadMeetingAudioChunk } from "../../lib/local-api.js";
@@ -19,6 +21,9 @@ export default function MeetingModePanel({ projects, onSaved }) {
   const [title, setTitle] = useState("");
   const [meetingType, setMeetingType] = useState("réunion");
   const [participants, setParticipants] = useState("");
+  const [guests, setGuests] = useState("");
+  const defaultMembersRef = useRef([]);
+  const participantsTouchedRef = useRef(false);
   const [context, setContext] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,7 +156,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
         meetingDate: new Date().toISOString().slice(0, 10),
         meetingType,
         title: title.trim(),
-        participants: parseParticipants(participants),
+        participants: parseParticipants(mergeParticipants(participants, guests)),
         context: context.trim(),
         rawNotes: JSON.stringify(markersRef.current)
       });
@@ -246,7 +251,9 @@ export default function MeetingModePanel({ projects, onSaved }) {
           markersRef.current = [];
           setTitle("");
           setMeetingType("réunion");
-          setParticipants("");
+          setParticipants(defaultMembersRef.current.join(", "));
+      setGuests("");
+      participantsTouchedRef.current = false;
           setContext("");
           onSaved?.();
         } catch (saveError) {
@@ -403,8 +410,15 @@ export default function MeetingModePanel({ projects, onSaved }) {
           </label>
           <label>
             Participants
-            <input value={participants} onChange={(event) => setParticipants(event.target.value)} disabled={isRecording || saving} placeholder="Intervenant 1, Intervenant 2…" />
+            <input value={participants} onChange={(event) => { participantsTouchedRef.current = true; setParticipants(event.target.value); }} disabled={isRecording || saving} placeholder="Intervenant 1, Intervenant 2…" />
           </label>
+          <label>Invités ou personnes ajoutées à la préparation
+            <input value={guests} onChange={(event) => setGuests(event.target.value)} disabled={isRecording || saving} placeholder="Noms séparés par des virgules" />
+          </label>
+          <CrewSelector value={participants} onChange={(value) => { participantsTouchedRef.current = true; setParticipants(value); }} onDefaultMembers={(names, apply = true) => {
+            defaultMembersRef.current = names;
+            if (apply && !participantsTouchedRef.current && !startingRef.current && !recorderRef.current && !activeSessionRef.current) setParticipants(names.join(", "));
+          }} disabled={isRecording || saving} />
           <label className="meeting-context-field">
             Objectif / contexte de l’escale
             <textarea value={context} onChange={(event) => setContext(event.target.value)} disabled={isRecording || saving} placeholder="Pourquoi cette réunion a lieu, ce qu’il faut comprendre ou décider…" rows={2} />

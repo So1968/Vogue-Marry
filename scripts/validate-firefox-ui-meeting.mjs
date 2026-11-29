@@ -88,6 +88,12 @@ try {
   // L'identifiant de projet est enregistré uniquement dans ce HOME de test.
   const projects = await (await fetch("http://127.0.0.1:8010/api/projects")).json();
   const slug = projects.projects[0].slug;
+  const crewSeed = await fetch("http://127.0.0.1:8010/api/crew", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ revision: "absent", members: [{ name: "Intervenant fictif 1", role: "Fonction fictive" }, { name: "Intervenant fictif 2" }] }),
+  });
+  assert.equal(crewSeed.status, 200);
+
 
   const launchBrowser = () => firefox.launch({
     headless: true,
@@ -140,7 +146,11 @@ try {
   await page.getByLabel("Île / projet").selectOption(slug);
   const title = "Escale test navigateur Firefox";
   await page.getByLabel("Titre de l’escale").fill(title);
-  await page.getByLabel("Participants").fill("Intervenant fictif 1, Intervenant fictif 2");
+  const crewRegion = page.getByRole("region", { name: "Équipe et invités", exact: true });
+  await crewRegion.getByRole("checkbox", { name: /Intervenant fictif 2/u }).waitFor();
+  assert.equal(await page.getByLabel("Participants", { exact: true }).inputValue(), "Intervenant fictif 1, Intervenant fictif 2");
+  await crewRegion.getByRole("checkbox", { name: /Intervenant fictif 2/u }).uncheck();
+  await page.getByLabel("Invités ou personnes ajoutées à la préparation", { exact: true }).fill("Invité fictif 3, Intervenant fictif 1");
   await page.getByRole("button", { name: "Démarrer l’enregistrement" }).click();
   await page.getByRole("button", { name: "Arrêter la réunion" }).waitFor({ state: "visible", timeout: 10000 });
   await page.locator(".markerGrid button").filter({ hasText: "Décision" }).click();
@@ -158,6 +168,19 @@ try {
   const meta = JSON.parse(fs.readFileSync(path.join(meetingDir, "donnees_escale.json"), "utf8"));
   assert.equal(meta.markers.length, 1, "Le marqueur doit survivre à l'enregistrement.");
   assert.equal(meta.markers[0].type, "decision");
+
+  assert.equal(meta.participants, "Intervenant fictif 1, Invité fictif 3", "Décocher les absents et dédoubler les invités avant la capture.");
+  const historicalMetadata = fs.readFileSync(path.join(meetingDir, "donnees_escale.json"));
+  const historicalAudioHash = createHash("sha256").update(fs.readFileSync(path.join(meetingDir, originals[0]))).digest("hex");
+  await crewRegion.getByText("Gérer l’équipe locale", { exact: true }).click();
+  await crewRegion.getByLabel("Liste de l’équipe").fill("Intervenant fictif 4 | Fonction fictive");
+  await crewRegion.getByRole("button", { name: "Enregistrer l’équipe", exact: true }).click();
+  await crewRegion.getByRole("status").filter({ hasText: "Équipe enregistrée" }).waitFor();
+  assert.equal(await page.getByLabel("Participants", { exact: true }).inputValue(), "Intervenant fictif 4");
+  assert.deepEqual(fs.readFileSync(path.join(meetingDir, "donnees_escale.json")), historicalMetadata);
+  assert.equal(createHash("sha256").update(fs.readFileSync(path.join(meetingDir, originals[0]))).digest("hex"), historicalAudioHash);
+  console.log("RESULTAT_EQUIPE_FIREFOX", JSON.stringify({ prefilled: true, absentUnselected: true, guestsDeduplicated: true, editorSaved: true, oldMeetingUnchanged: true, oldAudioUnchanged: true }));
+
 
   // Après la sauvegarde, le journal affiche l'original et ses repères navigables.
   // Le lecteur est fourni par l'API locale, non par un fichier de Git.

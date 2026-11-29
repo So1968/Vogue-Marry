@@ -1,4 +1,4 @@
-/* global document, innerWidth, getComputedStyle */
+/* global document, innerWidth, getComputedStyle, window */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -74,6 +74,201 @@ async function prepare(browser) {
   await page.goto("http://127.0.0.1:5173", { waitUntil: "domcontentloaded" });
   return { context, page };
 }
+
+async function validateJournalWorkflow(browser) {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  const projectSlug = "projet-fictif-alpha";
+  const entries = [
+    { projectSlug, projectName: "Projet fictif Alpha", meetingDirName: "journal_manuel_fictif", title: "Journal manuel fictif", hasAudio: false },
+    { projectSlug, projectName: "Projet fictif Alpha", meetingDirName: "audio_fictif_a", title: "Escale audio fictive A", hasAudio: true },
+    { projectSlug, projectName: "Projet fictif Alpha", meetingDirName: "audio_fictif_b", title: "Escale audio fictive B", hasAudio: true },
+  ].map((item) => ({ ...item, date: "2026-01-01", meetingType: "réunion", status: "À relire", hasReport: true, hasTranscription: false, hasValidatedReport: false, markers: [] }));
+  const idOf = (item) => item.projectSlug + "/" + item.meetingDirName;
+  const reports = new Map(entries.map((item) => [idOf(item), "# Journal fictif\n\nUne note fictive à relire."]));
+  const saved = [], validated = [], oldJobs = [], transcriptionCalls = [];
+  let releaseValidation, validationStarted, releaseSave, saveStarted;
+  const validationGate = new Promise((resolve) => { releaseValidation = resolve; });
+  const validationRequest = new Promise((resolve) => { validationStarted = resolve; });
+  const saveGate = new Promise((resolve) => { releaseSave = resolve; });
+  const saveRequest = new Promise((resolve) => { saveStarted = resolve; });
+  const audio = Buffer.alloc(3244);
+  audio.write("RIFF"); audio.writeUInt32LE(audio.length - 8, 4); audio.write("WAVEfmt ", 8);
+  audio.writeUInt32LE(16, 16); audio.writeUInt16LE(1, 20); audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(16000, 24); audio.writeUInt32LE(32000, 28); audio.writeUInt16LE(2, 32); audio.writeUInt16LE(16, 34);
+  audio.write("data", 36); audio.writeUInt32LE(3200, 40);
+  let releaseSlow, slowStarted, slowCompleted, slowAborted = false;
+  const slowGate = new Promise((resolve) => { releaseSlow = resolve; });
+  const slowRequestStarted = new Promise((resolve) => { slowStarted = resolve; });
+  const slowRequestCompleted = new Promise((resolve) => { slowCompleted = resolve; });
+  async function bounded(promise, label) {
+    let timer;
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Délai dépassé : " + label)), 15000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  const slowPath = "/api/transcription/escales/" + projectSlug + "/audio_fictif_b/audio";
+  page.on("requestfailed", (request) => { if (new URL(request.url()).pathname === slowPath) slowAborted = true; });
+  const cors = { "Access-Control-Allow-Origin": "http://127.0.0.1:5173", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" };
+  await context.addInitScript(() => {
+    window.localStorage.setItem("vogue-marry:last-transcription-job", "ancien_job_fictif");
+  });
+  await context.route("http://127.0.0.1:8010/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const pathname = url.pathname;
+    let body, status = 200;
+    if (request.method() === "OPTIONS") {
+      return route.fulfill({ status: 200, headers: cors, body: "" });
+    }
+    if (pathname === slowPath) {
+      slowStarted();
+      await slowGate;
+      try { await route.fulfill({ status: 200, headers: cors, contentType: "audio/wav", body: audio }); }
+      catch (error) { if (!slowAborted) throw error; }
+      finally { slowCompleted(); }
+      return;
+    }
+    if (pathname.startsWith("/api/meetings/audio") || pathname === "/api/transcription/escales/" + projectSlug + "/audio_fictif_a/audio") {
+      return route.fulfill({ status: 200, headers: cors, contentType: "audio/wav", body: audio });
+    }
+    if (pathname === "/api/projects") body = { projects: [{ slug: projectSlug, name: "Projet fictif Alpha", description: "Contexte fictif" }] };
+    else if (pathname === "/api/inbox") body = { items: entries };
+    else if (pathname === "/api/crew") body = { members: [{ name: "Membre fictif Alpha", role: "Fonction fictive" }, { name: "Membre fictif Beta", role: "" }], revision: "revision-fictive" };
+    else if (pathname.startsWith("/api/knowledge/")) body = { items: [], pendingCount: 0 };
+    else if (pathname.startsWith("/api/log-pose")) body = { logPose: { position: "Contexte fictif", whatToRemember: "Conserver la source", priorityActions: [], priorityNeeds: [], openQuestions: [], documentsToFind: [], pendingReview: { total: 0 } } };
+    else if (pathname === "/api/meetings/read-report") {
+      const data = request.postDataJSON(), id = idOf(data);
+      body = { content: reports.get(id), reportType: validated.includes(id) ? "valide" : "exporte" };
+    } else if (pathname === "/api/meetings/save-report") {
+      const data = request.postDataJSON(), id = idOf(data);
+      saveStarted(); await saveGate;
+      reports.set(id, data.content); saved.push(id); body = { status: "ok" };
+    } else if (pathname === "/api/meetings/validate") {
+      const id = idOf(request.postDataJSON());
+      validationStarted(); await validationGate;
+      validated.push(id); entries.find((item) => idOf(item) === id).hasValidatedReport = true;
+      body = { status: "ok" };
+    } else if (pathname === "/api/transcription/health") body = { status: "ok", service: "vogue-marry-transcription", localEngineReady: true, localModel: "modele_fictif", highPrecisionReady: false, pyannoteInstalled: false, localDiarizationReady: false, huggingFaceConfigured: false };
+    else if (pathname === "/api/transcription/escales") body = { escales: entries.filter((item) => item.hasAudio).map((item) => ({ ...item, id: idOf(item), participants: ["Voix fictive"], audioFileName: item.meetingDirName + ".wav" })) };
+    else if (pathname.startsWith("/api/transcription/ancien_job_fictif")) {
+      oldJobs.push(pathname);
+      body = pathname.endsWith("/result") ? { jobId: "ancien_job_fictif", mode: "local", segments: [{ sourceSpeaker: "SPEAKER_00", speaker: "Voix fictive", text: "ANCIEN_RESULTAT_FICTIF", start: 0 }], participants: ["Voix fictive"], unresolvedSpeakers: [], detectedSpeakerCount: 1 } : { state: "done", jobId: "ancien_job_fictif" };
+    } else if (pathname === "/api/transcription" && request.method() === "POST") {
+      transcriptionCalls.push(pathname); status = 400; body = { error: "La recette ne lance aucune inférence." };
+    } else { status = 404; body = { error: "Route fictive non prévue" }; }
+    await route.fulfill({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  try {
+    await page.goto("http://127.0.0.1:5173", { waitUntil: "domcontentloaded" });
+    await page.getByLabel("Aller à une rubrique").selectOption("escales");
+    const crew = page.getByRole("region", { name: "Équipe et invités", exact: true });
+    await crew.getByRole("checkbox", { name: /Membre fictif Alpha/u }).waitFor();
+    assert.equal(await page.getByLabel("Participants", { exact: true }).inputValue(), "Membre fictif Alpha, Membre fictif Beta");
+    // Vérifier le contraste réellement calculé, y compris aux deux extrémités
+    // du dégradé papier, pour éviter de réintroduire une encre prévue pour fond sombre.
+    const contrastChecks = await page.locator(".meetings-view .data-toolbar h3, .meetings-view .data-toolbar p, .meeting-setup > div > .data-kicker").evaluateAll((elements) => {
+      function rgba(value) {
+        const channels = value.match(/[\d.]+/gu)?.map(Number);
+        return channels?.length >= 3 ? { rgb: channels.slice(0, 3), alpha: channels[3] ?? 1 } : null;
+      }
+      function luminance(rgb) {
+        const linear = rgb.map((channel) => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+      }
+      return elements.map((element) => {
+        const foreground = rgba(getComputedStyle(element).color);
+        let backgrounds = [];
+        for (let surface = element; surface; surface = surface.parentElement) {
+          const style = getComputedStyle(surface);
+          if (style.backgroundImage !== "none") {
+            backgrounds = (style.backgroundImage.match(/rgba?\([^)]*\)/gu) || []).map(rgba).filter((color) => color?.alpha === 1);
+            if (!backgrounds.length) throw new Error("Fond de lecture non vérifiable.");
+            break;
+          }
+          const color = rgba(style.backgroundColor);
+          if (color?.alpha === 1) { backgrounds = [color]; break; }
+        }
+        if (!foreground || foreground.alpha !== 1 || !backgrounds.length) throw new Error("Couleurs de lecture non vérifiables.");
+        const front = luminance(foreground.rgb);
+        const ratio = Math.min(...backgrounds.map((background) => {
+          const back = luminance(background.rgb);
+          return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+        }));
+        return { text: element.textContent.trim(), ratio };
+      });
+    });
+    assert.equal(contrastChecks.length, 4);
+    for (const check of contrastChecks) assert.ok(check.ratio >= 4.5, "Contraste insuffisant : " + check.text + " (" + check.ratio.toFixed(2) + ":1)");
+    console.log("RESULTAT_CONTRASTE_ESCALES " + JSON.stringify(contrastChecks.map((check) => ({ ...check, ratio: Number(check.ratio.toFixed(2)) }))));
+    await crew.scrollIntoViewIfNeeded();
+    await shot(page, "preparation-equipe-fictive");
+    const manual = page.locator(".meeting-card").filter({ has: page.getByRole("heading", { name: "Journal manuel fictif", exact: true }) });
+    assert.equal(await manual.getByRole("button", { name: /^Valider(?: le journal)?$/u }).count(), 0);
+    await manual.getByRole("button", { name: "Lire le journal", exact: true }).click();
+    await manual.getByLabel("Journal de bord modifiable").waitFor();
+    assert.equal(await manual.getByRole("button", { name: "Valider le journal", exact: true }).isEnabled(), true);
+    await manual.getByRole("button", { name: "Valider le journal", exact: true }).click();
+    await bounded(validationRequest, "validation différée du journal");
+    assert.equal(await manual.getByLabel("Journal de bord modifiable").isDisabled(), true);
+    assert.equal(await manual.getByRole("button", { name: "Validation…", exact: true }).isDisabled(), true);
+    releaseValidation();
+    await manual.getByText("Journal validé dans la mémoire locale.", { exact: true }).waitFor();
+    assert.deepEqual(validated, [idOf(entries[0])]);
+
+    const linked = page.locator(".meeting-card").filter({ has: page.getByRole("heading", { name: "Escale audio fictive A", exact: true }) });
+    await linked.getByRole("button", { name: "Lire le journal", exact: true }).click();
+    await linked.getByLabel("Journal de bord modifiable").fill("# Journal corrigé fictif\n\nDécision fictive relue.");
+    assert.equal(await linked.getByRole("link", { name: "Transcrire cette escale", exact: true }).count(), 0);
+    await linked.getByText("Enregistrez les corrections avant de transcrire cette escale.", { exact: true }).waitFor();
+    await linked.getByRole("button", { name: "Enregistrer les corrections", exact: true }).click();
+    await bounded(saveRequest, "sauvegarde différée du journal");
+    assert.equal(await linked.getByLabel("Journal de bord modifiable").isDisabled(), true);
+    assert.equal(await linked.getByRole("link", { name: "Transcrire cette escale", exact: true }).count(), 0);
+    assert.equal(await linked.getByRole("button", { name: "Valider le journal", exact: true }).isDisabled(), true);
+    releaseSave();
+    await linked.getByText("Corrections enregistrées dans la version de travail.", { exact: true }).waitFor();
+    assert.deepEqual(saved, [idOf(entries[1])]);
+    const link = linked.getByRole("link", { name: "Transcrire cette escale", exact: true });
+    const href = await link.getAttribute("href");
+    assert.equal(new URL(href, page.url()).searchParams.get("meeting"), idOf(entries[1]));
+    await link.click();
+    await page.waitForURL(/\/transcription\?meeting=/u, { waitUntil: "domcontentloaded" });
+    await page.locator(".transcription-filemeta strong").filter({ hasText: "audio_fictif_a.wav" }).waitFor();
+    assert.equal(await page.locator(".transcription-context select").inputValue(), idOf(entries[1]));
+    assert.deepEqual(oldJobs, []);
+    assert.equal(await page.getByText("ANCIEN_RESULTAT_FICTIF", { exact: true }).count(), 0);
+    await page.getByText("Sans attribution automatique : voix à confirmer.", { exact: false }).first().waitFor();
+    await shot(page, "transcription-escale-fictive");
+
+    await page.goto("http://127.0.0.1:5173/transcription?" + new URLSearchParams({ meeting: idOf(entries[2]) }), { waitUntil: "domcontentloaded" });
+    await bounded(slowRequestStarted, "préchargement audio fictif");
+    const aborted = page.waitForEvent("requestfailed", { predicate: (request) => new URL(request.url()).pathname === slowPath });
+    await page.locator(".transcription-file input").setInputFiles({ name: "audio_manuel_fictif.wav", mimeType: "audio/wav", buffer: audio });
+    await aborted;
+    releaseSlow();
+    await bounded(slowRequestCompleted, "annulation du préchargement");
+    assert.equal(slowAborted, true);
+    assert.equal(await page.locator(".transcription-filemeta strong").textContent(), "audio_manuel_fictif.wav");
+    assert.deepEqual(oldJobs, []);
+    assert.deepEqual(transcriptionCalls, []);
+    assert.deepEqual(errors, []);
+    console.log("RESULTAT_PARCOURS_JOURNAL " + JSON.stringify({ manualJournalValidatable: true, meetingTextContrast: true, closedJournalCannotValidate: true, journalFrozenDuringWrites: true, unsavedDraftPreserved: true, targetMeetingSelected: true, originalAudioPreloaded: true, oldJobNotPresented: true, manualAudioCancelsPreload: true, crewFictive: true, modelsTested: false, microphoneTested: false }));
+  } catch (error) {
+    await shot(page, "echec-parcours-journal");
+    throw error;
+  } finally {
+    releaseSlow(); releaseValidation(); releaseSave();
+    await context.close();
+  }
+}
+
 const browser = await firefox.launch({ headless: true });
 let currentPage;
 try {
@@ -179,6 +374,7 @@ try {
   assert.deepEqual(errors, []);
   console.log("RESULTAT_NAVIGATION " + JSON.stringify({ sidebarPersistent: true, needsAccessible: true, toolsWork: true, dailyNavigation: true, projectCreation: true, mindmap: true, pendingDocumentsVisible: true, humanClassification: true, readableMarkdown: true, noExternalImages: true, sourceProjectScoped: true, viewports: [1366,1920,390], pageErrors: 0, fixtureOnly: true }));
   await after.context.close();
+  await validateJournalWorkflow(browser);
 } catch (error) {
   if (currentPage && !currentPage.isClosed()) await shot(currentPage, "echec");
   throw error;

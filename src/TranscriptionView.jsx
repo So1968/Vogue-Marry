@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { initialLinkedMeeting, linkedMeetingId } from "./features/meetings/transcription-selection.js";
+import { localTranscriptionCapabilities } from "./lib/transcription-capabilities.js";
 import "./transcription-view.css";
 
 const API = (import.meta.env.VITE_VOGUE_MARRY_API || "http://127.0.0.1:8010").replace(/\/+$/u, "");
@@ -73,6 +75,11 @@ export default function TranscriptionView() {
   const [healthChecking, setHealthChecking] = useState(true);
   const [escales, setEscales] = useState([]);
   const [meetingId, setMeetingId] = useState("");
+  const meetingLinkRef = useRef({
+    search: typeof window === "undefined" ? "" : window.location.search,
+    selectionChanged: false,
+  });
+  const audioPreloadRef = useRef(null);
   const [manualParticipants, setManualParticipants] = useState("");
   const [mode, setMode] = useState("local");
   const [cloudConsent, setCloudConsent] = useState(false);
@@ -87,6 +94,8 @@ export default function TranscriptionView() {
   const [speakerNotice, setSpeakerNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const localCapabilities = localTranscriptionCapabilities(health);
 
   const selectedMeeting = useMemo(
     () => escales.find((item) => item.id === meetingId) || null,
@@ -124,7 +133,10 @@ export default function TranscriptionView() {
       const response = await fetch(`${API}/api/transcription/escales`);
       if (!response.ok) return;
       const payload = await response.json();
-      setEscales(Array.isArray(payload.escales) ? payload.escales : []);
+      const loaded = Array.isArray(payload.escales) ? payload.escales : [];
+      setEscales(loaded);
+      const linkedId = initialLinkedMeeting(meetingLinkRef.current.search, loaded, meetingLinkRef.current.selectionChanged);
+      if (linkedId) setMeetingId(linkedId);
     } catch {
       // L'absence d'escales ne bloque pas l'import manuel d'un audio.
     }
@@ -147,6 +159,9 @@ export default function TranscriptionView() {
     refreshHealth();
     loadEscales();
 
+    // Un lien d'escale ouvre cette escale ; un ancien résultat reste récupérable
+    // depuis la page sans lien, mais n'est pas présenté comme celui de cette réunion.
+    if (linkedMeetingId(meetingLinkRef.current.search)) return;
     const savedJobId = window.localStorage.getItem(LAST_JOB_KEY);
     if (!savedJobId) return;
     (async () => {
@@ -174,6 +189,7 @@ export default function TranscriptionView() {
       return undefined;
     }
     const controller = new AbortController();
+    audioPreloadRef.current = controller;
     setFile(null);
     (async () => {
       try {
@@ -431,7 +447,7 @@ export default function TranscriptionView() {
         <div>
           <small>TRACES AUDIO · ESCALES</small>
           <h1>Transcription des réunions</h1>
-          <p>Matéo réutilise l’équipage déjà saisi dans l’escale pour reconnaître les voix.</p>
+          <p>L’escale réutilise les participants enregistrés. Après la transcription, revenez au journal pour le relire, compléter les décisions et actions, puis le valider.</p>
         </div>
       </header>
 
@@ -444,7 +460,11 @@ export default function TranscriptionView() {
           >
             <small>GRATUIT · SUR CE PC</small>
             <strong>Local renforcé</strong>
-            <span>large-v3-turbo + repérage local des interlocuteurs. Coût API : 0 $.</span>
+            <span>
+              {localCapabilities.model ? `Whisper local · modèle configuré : ${localCapabilities.model}.` : "Whisper local · modèle à vérifier."}
+              {" "}{localCapabilities.diarizationConfigured ? "Repérage des interlocuteurs configuré, à tester." : "Sans attribution automatique : voix à confirmer."}
+              {" "}Coût API : 0 $.
+            </span>
           </button>
           <button
             type="button"
@@ -460,7 +480,7 @@ export default function TranscriptionView() {
         <div className="transcription-statusline">
           <strong>{mode === "high" ? "Contrôle renforcé" : "Moteur local renforcé"}</strong>
           <span className={engineReady ? "ready" : "not-ready"}>
-            {healthChecking ? "Vérification en cours…" : engineReady ? `Prérequis disponibles · ${health?.localModel || "large-v3-turbo"}` : "Configuration à vérifier"}
+            {healthChecking ? "Vérification en cours…" : engineReady ? `Prérequis disponibles · ${localCapabilities.model || "Whisper local"}` : "Configuration à vérifier"}
           </span>
         </div>
 
@@ -478,14 +498,14 @@ export default function TranscriptionView() {
 
         {health?.localEngineReady && !health?.pyannoteInstalled ? (
           <div className="transcription-callout">
-            <strong>Reconnaissance des voix à installer</strong>
-            <div>Les dépendances Whisper sont disponibles, mais celles de Pyannote ne sont pas chargées. Relance <code>npm run transcription:setup</code> pour ajouter gratuitement le repérage des interlocuteurs.</div>
+            <strong>Voix à confirmer</strong>
+            <div>Whisper est disponible, sans attribution automatique des voix sur cette installation. Les noms des participants restent à confirmer manuellement.</div>
           </div>
         ) : null}
 
         <div className="transcription-context">
           <span>Escale / réunion de Matéo</span>
-          <select value={meetingId} onChange={(event) => { setMeetingId(event.target.value); resetRun(); }}>
+          <select value={meetingId} onChange={(event) => { meetingLinkRef.current.selectionChanged = true; setMeetingId(event.target.value); resetRun(); }}>
             <option value="">Audio hors escale / participants à saisir manuellement</option>
             {escales.map((escale) => (
               <option key={escale.id} value={escale.id}>
@@ -499,7 +519,7 @@ export default function TranscriptionView() {
             <>
               <textarea
                 value={manualParticipants}
-                onChange={(event) => setManualParticipants(event.target.value)}
+                onChange={(event) => { meetingLinkRef.current.selectionChanged = true; setManualParticipants(event.target.value); }}
                 rows={3}
                 placeholder="Un nom par ligne, uniquement si l’audio n’est pas déjà rattaché à une escale."
               />
@@ -525,10 +545,10 @@ export default function TranscriptionView() {
           </div>
         ) : null}
 
-        {health?.localDiarizationReady ? (
+        {localCapabilities.diarizationConfigured ? (
           <div className="transcription-callout">
-            <strong>Interlocuteurs · gratuit</strong>
-            <div>Pyannote est prêt. La liste de l’escale sert de contexte, mais Vogue Marry ne force pas le nombre de voix et n’associe automatiquement un nom qu’après une présentation explicite de la personne.</div>
+            <strong>Repérage des interlocuteurs configuré</strong>
+            <div>Les dépendances et le jeton sont configurés ; l’accès au modèle et le résultat restent à vérifier sur un audio de test. La liste de l’escale sert de contexte : les identités incertaines restent à confirmer.</div>
           </div>
         ) : null}
 
@@ -581,6 +601,8 @@ export default function TranscriptionView() {
             type="file"
             accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm,.mp4"
             onChange={(event) => {
+              meetingLinkRef.current.selectionChanged = true;
+              audioPreloadRef.current?.abort();
               setFile(event.target.files?.[0] || null);
               resetRun();
             }}
@@ -604,7 +626,7 @@ export default function TranscriptionView() {
                 ? (audioDuration
                   ? <><strong>{formatUsd(estimatedCost)}</strong> · seule la seconde lecture GPT est payante. Le repérage des voix reste local et gratuit.</>
                   : <>Calcul de la durée en cours…</>)
-                : <><strong>0 $</strong> · transcription et repérage des interlocuteurs en local.</>}
+                : <><strong>0 $</strong> · transcription locale. Les voix incertaines restent à confirmer.</>}
             </div>
           </div>
         ) : null}

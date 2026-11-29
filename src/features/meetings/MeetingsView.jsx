@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import MeetingModePanel from "./MeetingModePanel.jsx";
+import { transcriptionHref } from "./transcription-selection.js";
 import { localApi, meetingAudioUrl, saveMeetingReport, validateMeeting } from "../../lib/local-api.js";
 
 function formatDate(value) {
@@ -76,6 +77,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
   }
 
   async function validateReport() {
+    if (report === null || reportType === "valide") return;
     setBusy(true);
     setNotice("");
     try {
@@ -142,12 +144,18 @@ function MeetingJournalCard({ meeting, onChanged }) {
           ) : null}
         </div>
       ) : null}
-      {meeting.hasReport ? (
+      {meeting.hasReport || meeting.hasAudio ? (
         <div className="meeting-actions">
-          <button type="button" onClick={toggleReport} disabled={busy}>
+          {meeting.hasReport ? <button type="button" onClick={toggleReport} disabled={busy || savingReport}>
             {busy ? "Chargement…" : report !== null ? "Masquer le journal" : "Lire le journal"}
-          </button>
-          {!meeting.hasValidatedReport ? <button type="button" onClick={validateReport} disabled={busy}>Valider</button> : null}
+          </button> : null}
+          {meeting.hasAudio ? (
+            busy || savingReport
+              ? <span>Patientez jusqu’à la fin du traitement du journal.</span>
+              : report !== null && draftReport !== report
+                ? <span>Enregistrez les corrections avant de transcrire cette escale.</span>
+              : <a href={transcriptionHref(meeting)}>Transcrire cette escale</a>
+          ) : null}
         </div>
       ) : null}
       {notice ? <p className="meeting-notice">{notice}</p> : null}
@@ -158,16 +166,31 @@ function MeetingJournalCard({ meeting, onChanged }) {
             <>
               <textarea
                 aria-label="Journal de bord modifiable"
+                disabled={busy || savingReport}
                 value={draftReport}
                 onChange={(event) => setDraftReport(event.target.value)}
                 rows={18}
               />
+              {meeting.hasAudio && !meeting.hasTranscription ? (
+                <p className="meeting-notice">
+                  Un audio est disponible sans transcription. Transcrivez-le avant de figer le journal pour l'y inclure.
+                  Vous pouvez aussi compléter et valider un journal rédigé manuellement.
+                </p>
+              ) : null}
               {draftReport !== report ? (
                 <div className="meeting-report-actions">
                   <button type="button" onClick={saveDraft} disabled={savingReport || busy}>
                     {savingReport ? "Enregistrement…" : "Enregistrer les corrections"}
                   </button>
                   <span>La validation protègera cette version.</span>
+                </div>
+              ) : null}
+              {!meeting.hasValidatedReport ? (
+                <div className="meeting-report-actions">
+                  <button type="button" onClick={validateReport} disabled={busy || savingReport || !draftReport.trim()}>
+                    {busy ? "Validation…" : "Valider le journal"}
+                  </button>
+                  <span>Relisez le contenu : la validation protège cette version.</span>
                 </div>
               ) : null}
             </>
@@ -189,7 +212,7 @@ export default function MeetingsView({ meetings, projects = [], loading, error, 
         <div>
           <p className="data-kicker">Mémoire locale</p>
           <h3>{journalOnly ? "Journaux de bord" : "Escales enregistrées"}</h3>
-          <p>Les réunions et leurs états viennent de `01_PROJETS`.</p>
+          <p>Écoutez l’audio, transcrivez si nécessaire, puis relisez et validez le journal.</p>
         </div>
         <span className="data-count">{visibleMeetings.length}</span>
       </div>

@@ -16,6 +16,11 @@ docker compose up --build -d
 docker compose ps
 ```
 
+Si la copie existe déjà, conserver ses fichiers. Depuis son dossier, vérifier
+`git status --short --branch` ; si la branche est `main` et qu'aucune modification
+locale n'est présente, exécuter `git pull --ff-only` avant les commandes Compose.
+En cas de conflit, ne pas réinitialiser ni supprimer la copie.
+
 La première construction télécharge les images et dépendances. Sa durée dépend
 du réseau et du matériel. Lorsque le service est sain, ouvrir
 **http://localhost:5173** dans le navigateur Windows. Le micro est celui du

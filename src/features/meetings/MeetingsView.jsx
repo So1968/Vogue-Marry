@@ -1,7 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import MeetingModePanel from "./MeetingModePanel.jsx";
+import MeetingWorkflow from "./MeetingWorkflow.jsx";
+import ReadableSource from "../search/ReadableSource.jsx";
 import { transcriptionHref } from "./transcription-selection.js";
 import { localApi, meetingAudioUrl, saveMeetingReport, validateMeeting } from "../../lib/local-api.js";
+
+function readableReport(content) {
+  return String(content || "").replace(/<!-- VOGUE_MARRY_TRANSCRIPTION_(?:START|END) -->\s*/gu, "");
+}
 
 function formatDate(value) {
   if (!value) return "Date à confirmer";
@@ -10,7 +16,8 @@ function formatDate(value) {
   return new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" }).format(date);
 }
 
-function MeetingJournalCard({ meeting, onChanged }) {
+function MeetingJournalCard({ meeting, onChanged, autoStart = false }) {
+  const cardRef = useRef(null);
   const audioRef = useRef(null);
   const [report, setReport] = useState(null);
   const [draftReport, setDraftReport] = useState("");
@@ -18,6 +25,37 @@ function MeetingJournalCard({ meeting, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [savingReport, setSavingReport] = useState(false);
   const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [manualJournal, setManualJournal] = useState(false);
+  const [transcriptionReady, setTranscriptionReady] = useState(false);
+  const [workflowBusy, setWorkflowBusy] = useState(Boolean(meeting.hasAudio));
+  const needsTranscription = meeting.hasAudio && !(meeting.hasTranscription || transcriptionReady);
+  useEffect(() => {
+    if (autoStart) {
+      cardRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
+      cardRef.current?.focus({ preventScroll: true });
+    }
+  }, [autoStart]);
+
+  async function workflowFinished() {
+    setTranscriptionReady(true);
+    if (report !== null && reportType !== "valide") {
+      setBusy(true);
+      try {
+        const payload = await localApi("/api/meetings/read-report", {
+          method: "POST",
+          body: JSON.stringify({ projectSlug: meeting.projectSlug, meetingDirName: meeting.meetingDirName })
+        });
+        setReport(payload.content || "");
+        setDraftReport(payload.content || "");
+        setReportType(payload.reportType || "exporte");
+        setEditing(false);
+      } catch (problem) {
+        setNotice(problem.message || "La transcription est rangée. Rechargez le journal pour lire sa version actuelle.");
+      } finally { setBusy(false); }
+    }
+    onChanged?.();
+  }
 
   async function jumpToMarker(timeSeconds) {
     const player = audioRef.current;
@@ -34,6 +72,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
   async function toggleReport() {
     if (report !== null) {
       setReport(null);
+      setEditing(false);
       return;
     }
 
@@ -50,6 +89,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
       setReport(payload.content || "");
       setDraftReport(payload.content || "");
       setReportType(payload.reportType || "exporte");
+      setEditing(false);
     } catch (error) {
       setNotice(error.message || "Impossible de lire le journal.");
     } finally {
@@ -58,6 +98,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
   }
 
   async function saveDraft() {
+    if (workflowBusy) return;
     setSavingReport(true);
     setNotice("");
     try {
@@ -77,7 +118,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
   }
 
   async function validateReport() {
-    if (report === null || reportType === "valide") return;
+    if (report === null || reportType === "valide" || workflowBusy || (needsTranscription && !manualJournal)) return;
     setBusy(true);
     setNotice("");
     try {
@@ -106,7 +147,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
   }
 
   return (
-    <article className="generic-card meeting-card">
+    <article ref={cardRef} tabIndex={-1} className={"generic-card meeting-card" + (autoStart ? " latest-meeting" : "")}>
       <small>{meeting.projectName}</small>
       <h3>{meeting.title}</h3>
       <p className="meeting-date">{formatDate(meeting.date)} · {meeting.meetingType || "Escale"}</p>
@@ -144,17 +185,18 @@ function MeetingJournalCard({ meeting, onChanged }) {
           ) : null}
         </div>
       ) : null}
+      {meeting.hasAudio ? <MeetingWorkflow meeting={meeting} autoStart={autoStart} onComplete={workflowFinished} onBusyChange={setWorkflowBusy} blocked={busy || savingReport || (report !== null && draftReport !== report)} /> : null}
       {meeting.hasReport || meeting.hasAudio ? (
         <div className="meeting-actions">
-          {meeting.hasReport ? <button type="button" onClick={toggleReport} disabled={busy || savingReport}>
+          {meeting.hasReport ? <button type="button" onClick={toggleReport} disabled={busy || savingReport || workflowBusy}>
             {busy ? "Chargement…" : report !== null ? "Masquer le journal" : "Lire le journal"}
           </button> : null}
           {meeting.hasAudio ? (
-            busy || savingReport
+            busy || savingReport || workflowBusy
               ? <span>Patientez jusqu’à la fin du traitement du journal.</span>
               : report !== null && draftReport !== report
                 ? <span>Enregistrez les corrections avant de transcrire cette escale.</span>
-              : <a href={transcriptionHref(meeting)}>Transcrire cette escale</a>
+              : <a href={transcriptionHref(meeting)}>Ouvrir les outils de transcription</a>
           ) : null}
         </div>
       ) : null}
@@ -162,24 +204,26 @@ function MeetingJournalCard({ meeting, onChanged }) {
       {report !== null ? (
         <div className="meeting-report">
           <small>Version {reportType === "valide" ? "validée" : "exportée"}</small>
-          {reportType === "valide" ? <pre>{report}</pre> : (
+          {reportType === "valide" ? <ReadableSource content={readableReport(report)} /> : (
             <>
+              {editing ? (
               <textarea
                 aria-label="Journal de bord modifiable"
-                disabled={busy || savingReport}
+                disabled={busy || savingReport || workflowBusy}
                 value={draftReport}
                 onChange={(event) => setDraftReport(event.target.value)}
                 rows={18}
               />
-              {meeting.hasAudio && !meeting.hasTranscription ? (
-                <p className="meeting-notice">
+              ) : <><ReadableSource content={readableReport(report)} /><button type="button" className="edit-report-button" onClick={() => setEditing(true)} disabled={busy || savingReport || workflowBusy}>Corriger le journal</button></>}
+              {needsTranscription ? (
+                <div className="meeting-notice">
                   Un audio est disponible sans transcription. Transcrivez-le avant de figer le journal pour l'y inclure.
-                  Vous pouvez aussi compléter et valider un journal rédigé manuellement.
-                </p>
+                  <details><summary>Journal rédigé manuellement</summary><label><input type="checkbox" checked={manualJournal} onChange={(event) => setManualJournal(event.target.checked)} disabled={busy || savingReport || workflowBusy} /> J’ai relu un journal manuel et je souhaite le valider sans attendre la transcription.</label></details>
+                </div>
               ) : null}
               {draftReport !== report ? (
                 <div className="meeting-report-actions">
-                  <button type="button" onClick={saveDraft} disabled={savingReport || busy}>
+                  <button type="button" onClick={saveDraft} disabled={savingReport || busy || workflowBusy}>
                     {savingReport ? "Enregistrement…" : "Enregistrer les corrections"}
                   </button>
                   <span>La validation protègera cette version.</span>
@@ -187,7 +231,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
               ) : null}
               {!meeting.hasValidatedReport ? (
                 <div className="meeting-report-actions">
-                  <button type="button" onClick={validateReport} disabled={busy || savingReport || !draftReport.trim()}>
+                  <button type="button" onClick={validateReport} disabled={busy || savingReport || workflowBusy || !draftReport.trim() || (needsTranscription && !manualJournal)}>
                     {busy ? "Validation…" : "Valider le journal"}
                   </button>
                   <span>Relisez le contenu : la validation protège cette version.</span>
@@ -202,9 +246,14 @@ function MeetingJournalCard({ meeting, onChanged }) {
 }
 
 export default function MeetingsView({ meetings, projects = [], loading, error, journalOnly = false, onSaved }) {
-  const visibleMeetings = journalOnly
-    ? meetings.filter((meeting) => meeting.hasReport)
-    : meetings;
+  const [latestId, setLatestId] = useState("");
+  const visibleMeetings = journalOnly ? meetings.filter((meeting) => meeting.hasReport) : meetings;
+  const latest = !journalOnly ? visibleMeetings.find((meeting) => meeting.projectSlug + "/" + meeting.meetingDirName === latestId) : null;
+  const otherMeetings = latest ? visibleMeetings.filter((meeting) => meeting !== latest) : visibleMeetings;
+  function handleRecorded(session) {
+    if (session?.projectSlug && session?.meetingDirName) setLatestId(session.projectSlug + "/" + session.meetingDirName);
+    onSaved?.();
+  }
 
   return (
     <section className="generic-view meetings-view">
@@ -218,7 +267,8 @@ export default function MeetingsView({ meetings, projects = [], loading, error, 
       </div>
       {loading ? <p className="data-state">Lecture des escales locales…</p> : null}
       {error ? <p className="data-state error">{error}</p> : null}
-      {!journalOnly ? <MeetingModePanel projects={projects} onSaved={onSaved} /> : null}
+      {latest ? <MeetingJournalCard key={latestId} meeting={latest} onChanged={onSaved} autoStart /> : null}
+      {!journalOnly ? <MeetingModePanel projects={projects} onSaved={handleRecorded} /> : null}
       {!loading && !error && !visibleMeetings.length ? (
         <div className="data-empty">
           <h3>{journalOnly ? "Aucun journal exporté" : "Aucune escale enregistrée"}</h3>
@@ -226,7 +276,7 @@ export default function MeetingsView({ meetings, projects = [], loading, error, 
         </div>
       ) : null}
       <div className="meeting-list">
-        {visibleMeetings.map((meeting) => (
+        {otherMeetings.map((meeting) => (
           <MeetingJournalCard
             key={`${meeting.projectSlug}/${meeting.meetingDirName}`}
             meeting={meeting}

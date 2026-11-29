@@ -1,3 +1,4 @@
+import { finalizedMeetingSource, verifyMeetingSource, MeetingAudioError } from "./lib/meeting-transcription.js";
 import { runJsonLines as runEngineJsonLines } from "./lib/json-lines-process.js";
 import { runtimeJobStatus } from "./lib/transcription-job-state.js";
 import { createCachedPythonProbe, probePythonDependenciesAsync, probeExecutable } from "./lib/python-readiness.js";
@@ -52,6 +53,7 @@ const GPT_COST_PER_MINUTE_USD = 0.0045;
 const ALLOWED_ORIGINS = LOCAL_ORIGINS;
 const internalToken = loadInternalToken(path.join(HOME, ".config", "vogue-merry"));
 const activeJobs = new Set();
+const meetingStarts = new Map();
 
 const DEFAULT_CONTEXT = [
   "Réunion professionnelle en français.",
@@ -783,6 +785,40 @@ function findReusableJob(cacheKey, configuration) {
   return null;
 }
 
+function queueTranscription({ jobId, sourcePath, originalName, size, mode, context, participants, meeting, meetingId, audioHash, cacheKey, configuration }) {
+    writeStatus(jobId, {
+      state: "queued",
+      message: "Enregistrement reçu.",
+      progress: 0,
+      originalName,
+      size,
+      createdAt: timestamp(),
+      mode,
+      engine: "vogue-marry-transcription-v6",
+      context,
+      meetingId,
+      meeting,
+      participants,
+      participantCount: participants.length,
+      audioHash,
+      cacheKey,
+      configuration
+    });
+
+    activeJobs.add(jobId);
+    setImmediate(() => {
+      processJob(jobId, sourcePath, originalName, mode, context, participants, meeting, configuration).then(
+        () => activeJobs.delete(jobId),
+        () => {
+          activeJobs.delete(jobId);
+          // L'enregistrement de l'échec peut lui-même échouer (stockage refusé).
+          // La lecture runtime signalera alors l'interruption sans faux succès.
+          console.error("État de transcription non enregistré ; audio original conservé.");
+        }
+      );
+    });
+}
+
 const upload = multer({
   storage: multer.diskStorage({
     destination(req, file, cb) {
@@ -947,14 +983,14 @@ function persistTranscriptionToMeeting(result) {
     };
     writeJson(dataPath, data);
 
-    if (fs.existsSync(journalPath)) {
-      const currentJournal = fs.readFileSync(journalPath, "utf8");
-      atomicWriteText(journalPath, replaceManagedJournalSection(currentJournal, buildJournalTranscriptionSection(result)));
-    }
+    const currentJournal = fs.existsSync(journalPath) ? fs.readFileSync(journalPath, "utf8") : "";
+    atomicWriteText(journalPath, replaceManagedJournalSection(currentJournal, buildJournalTranscriptionSection(result)));
 
     result.persistedToMeeting = true;
+    writeJson(transcriptionJsonPath, result);
     return true;
   } catch (error) {
+    result.persistedToMeeting = false;
     result.warnings = Array.from(new Set([
       ...(result.warnings || []),
       `Journal de bord non mis à jour : ${error.message || "erreur locale"}`
@@ -1090,6 +1126,121 @@ app.get("/api/transcription/escales", (req, res) => {
   res.json({ escales: scanEscales() });
 });
 
+
+function knownMeetingForRequest(req) {
+  const meeting = meetingById(req.params.projectSlug + "/" + req.params.meetingDirName);
+  if (!meeting) throw new MeetingAudioError("Escale introuvable.", 404);
+  const dataPath = speakerMeetingDataPath(meeting.id);
+  if (!dataPath || !fs.existsSync(dataPath)) throw new MeetingAudioError("Escale introuvable.", 404);
+  return { meeting, meetingDir: path.dirname(dataPath), dataPath };
+}
+function latestMeetingJob(meetingId) {
+  const found = [];
+  for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith("_")) continue;
+    let status;
+    try { status = readJsonIfExists(memoryPath(jobDir(entry.name), "status.json")); } catch { continue; }
+    if (status?.meetingId === meetingId) found.push({ jobId: entry.name, status });
+  }
+  found.sort((a, b) => String(b.status.createdAt || b.jobId).localeCompare(String(a.status.createdAt || a.jobId)));
+  const latest = found[0];
+  return latest ? { ...runtimeJobStatus(latest.jobId, latest.status, activeJobs), jobId: latest.jobId } : null;
+}
+function meetingPreparationFailure(res, error) {
+  const status = error instanceof MeetingAudioError ? error.status : 500;
+  return res.status(status).json({ error: error instanceof MeetingAudioError ? error.message
+    : "La préparation locale a échoué. L’audio original est conservé." });
+}
+function meetingResultStored(jobId, info, result) {
+  if (result?.persistedToMeeting !== true) return false;
+  const regular = (name) => {
+    try {
+      const stat = fs.lstatSync(memoryPath(info.meetingDir, name));
+      return stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1;
+    } catch { return false; }
+  };
+  if (!["transcription_v6.json", "transcription_v6.md", "journal_de_bord_exporte.md"].every(regular)) return false;
+  const saved = readJsonIfExists(memoryPath(info.meetingDir, "transcription_v6.json"));
+  const data = readJsonIfExists(info.dataPath);
+  return saved?.jobId === jobId && saved.persistedToMeeting === true && data?.transcription?.jobId === jobId;
+}
+
+function restoreCachedMeeting(jobId, meetingInfo) {
+  const dir = jobDir(jobId);
+  const resultPath = memoryPath(dir, "transcription.json");
+  const result = readJson(resultPath);
+  if (meetingResultStored(jobId, meetingInfo, result)) return;
+  preserveOriginalTranscript(dir);
+  snapshotTranscript({ dir, meetingDir: meetingInfo.meetingDir, reason: "reprise-rangement-transcription" });
+  persistTranscriptionToMeeting(result);
+  writeJson(resultPath, result);
+  writeStatus(jobId, {
+    persistedToMeeting: result.persistedToMeeting === true,
+    warnings: result.warnings || [],
+    message: result.persistedToMeeting ? "Transcription terminée et rangée dans le projet."
+      : "Transcription terminée. Le rangement dans le projet reste à reprendre."
+  });
+}
+async function startMeetingTranscription(meetingInfo) {
+  const { meeting, meetingDir } = meetingInfo;
+  const source = finalizedMeetingSource(meetingDir);
+  const audioHash = await fileSha256(source.path);
+  verifyMeetingSource(source);
+  const mode = "local";
+  const participants = meeting.participants || [];
+  const context = String(meeting.context || "").trim();
+  const configuration = engineConfiguration(mode);
+  const cacheKey = transcriptionCacheKey({ audioHash, mode, participants, context, meetingId: meeting.id, configuration });
+  const reusable = findReusableJob(cacheKey, configuration);
+  if (reusable) {
+    if (reusable.state === "done") restoreCachedMeeting(reusable.jobId, meetingInfo);
+    return { statusCode: 200, body: { status: reusable.state === "done" ? "cached" : "already-running",
+      jobId: reusable.jobId, mode, cached: reusable.state === "done", alreadyRunning: reusable.state !== "done" } };
+  }
+  const jobId = timestamp().replace(/[:.]/g, "-") + "_" + randomUUID().slice(0, 8);
+  const dir = jobDir(jobId);
+  fs.mkdirSync(dir, { recursive: true });
+  const sourcePath = memoryPath(dir, source.name);
+  await fs.promises.copyFile(source.path, sourcePath, fs.constants.COPYFILE_EXCL);
+  const copiedHash = await fileSha256(sourcePath);
+  verifyMeetingSource(source);
+  if (copiedHash !== audioHash) throw new MeetingAudioError("La copie audio n’a pas pu être vérifiée. L’original est conservé.");
+  queueTranscription({ jobId, sourcePath, originalName: source.name, size: source.size, mode, context,
+    participants, meeting, meetingId: meeting.id, audioHash, cacheKey, configuration });
+  return { statusCode: 202, body: { status: "accepted", jobId, mode, cached: false, alreadyRunning: false } };
+}
+app.get("/api/transcription/escales/:projectSlug/:meetingDirName/job", (req, res) => {
+  try {
+    const info = knownMeetingForRequest(req);
+    let job = latestMeetingJob(info.meeting.id);
+    if (job) finalizedMeetingSource(info.meetingDir);
+    if (job?.state === "done") {
+      const result = readJsonIfExists(memoryPath(jobDir(job.jobId), "transcription.json"));
+      job = { ...job, resultReady: Boolean(result && Array.isArray(result.segments)),
+        persistedToMeeting: meetingResultStored(job.jobId, info, result) };
+    }
+    res.set("Cache-Control", "no-store");
+    return res.json({ job });
+  } catch (error) { return meetingPreparationFailure(res, error); }
+});
+app.post("/api/transcription/escales/:projectSlug/:meetingDirName/start", async (req, res) => {
+  try {
+    if (req.body && (Array.isArray(req.body) || Object.keys(req.body).some((key) => key !== "mode") ||
+        (req.body.mode !== undefined && req.body.mode !== "local"))) {
+      throw new MeetingAudioError("Ce parcours utilise uniquement la transcription locale de l’escale.", 400);
+    }
+    const info = knownMeetingForRequest(req);
+    let pending = meetingStarts.get(info.meeting.id);
+    if (!pending) {
+      pending = startMeetingTranscription(info);
+      meetingStarts.set(info.meeting.id, pending);
+      pending.finally(() => { if (meetingStarts.get(info.meeting.id) === pending) meetingStarts.delete(info.meeting.id); }).catch(() => {});
+    }
+    const result = await pending;
+    return res.status(result.statusCode).json(result.body);
+  } catch (error) { return meetingPreparationFailure(res, error); }
+});
+
 // Sert uniquement l'audio original d'une escale connue, jamais un chemin arbitraire.
 app.get("/api/transcription/escales/:projectSlug/:meetingDirName/audio", (req, res) => {
   const meetingId = `${req.params.projectSlug}/${req.params.meetingDirName}`;
@@ -1181,37 +1332,8 @@ app.post("/api/transcription", upload.single("audio"), async (req, res) => {
     const sourcePath = memoryPath(dir, `audio_original${extension}`);
     fs.renameSync(req.file.path, sourcePath);
 
-    writeStatus(jobId, {
-      state: "queued",
-      message: "Enregistrement reçu.",
-      progress: 0,
-      originalName: req.file.originalname,
-      size: req.file.size,
-      createdAt: timestamp(),
-      mode,
-      engine: "vogue-marry-transcription-v6",
-      context,
-      meetingId,
-      meeting,
-      participants,
-      participantCount: participants.length,
-      audioHash,
-      cacheKey,
-      configuration
-    });
-
-    activeJobs.add(jobId);
-    setImmediate(() => {
-      processJob(jobId, sourcePath, req.file.originalname, mode, context, participants, meeting, configuration).then(
-        () => activeJobs.delete(jobId),
-        () => {
-          activeJobs.delete(jobId);
-          // L'enregistrement de l'échec peut lui-même échouer (stockage refusé).
-          // La lecture runtime signalera alors l'interruption sans faux succès.
-          console.error("État de transcription non enregistré ; audio original conservé.");
-        }
-      );
-    });
+    queueTranscription({ jobId, sourcePath, originalName: req.file.originalname, size: req.file.size,
+      mode, context, participants, meeting, meetingId, audioHash, cacheKey, configuration });
     return res.status(202).json({ status: "accepted", jobId, mode, participantCount: participants.length });
   } catch (error) {
     if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);

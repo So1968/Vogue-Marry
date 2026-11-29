@@ -178,7 +178,7 @@ async function validateJournalWorkflow(browser) {
     await manual.getByRole("button", { name: "Valider le journal", exact: true }).click();
     await bounded(validationRequest, "validation différée du journal");
     assert.equal(await manual.getByLabel("Journal de bord modifiable").isDisabled(), true);
-    assert.equal(await manual.getByRole("button", { name: "Valider le journal", exact: true }).isDisabled(), true);
+    assert.equal(await manual.getByRole("button", { name: "Validation…", exact: true }).isDisabled(), true);
     releaseValidation();
     await manual.getByText("Journal validé dans la mémoire locale.", { exact: true }).waitFor();
     assert.deepEqual(validated, [idOf(entries[0])]);

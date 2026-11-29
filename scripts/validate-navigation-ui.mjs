@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { firefox } from "playwright";
@@ -15,12 +15,15 @@ const errors = [];
 const projects = [{ slug: "projet-fictif-alpha", name: "Projet fictif Alpha", description: "Contexte exclusivement fictif", createdAt: "2026-01-01T00:00:00Z" }];
 let child;
 async function serve(root) {
-  child = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--host", "127.0.0.1", "--port", "5173", "--strictPort"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  const program = 'import { preview } from ' + JSON.stringify(pathToFileURL(path.join(root, "node_modules/vite/dist/node/index.js")).href) +
+    '; const server = await preview({ root: ' + JSON.stringify(root) + ', preview: { host: "127.0.0.1", port: 5173, strictPort: true } }); if (!server.httpServer.listening) throw new Error("Écoute absente"); console.log("__VOGUE_PREVIEW_READY__");';
+  child = spawn(process.execPath, ["--input-type=module", "-e", program], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("Vite n’a pas confirmé son écoute")), 15000);
-    child.stdout.on("data", (bytes) => { if (String(bytes).includes("http://127.0.0.1:5173")) { clearTimeout(timeout); resolve(); } });
-    child.stderr.on("data", (bytes) => { if (String(bytes).includes("already in use")) reject(new Error("Port occupé")); });
-    child.once("exit", () => { clearTimeout(timeout); reject(new Error("Vite arrêté avant écoute")); });
+    let log = "";
+    const timeout = setTimeout(() => reject(new Error("Vite n’a pas confirmé son écoute : " + log.slice(-4000))), 15000);
+    child.stdout.on("data", (bytes) => { log += String(bytes); if (log.includes("__VOGUE_PREVIEW_READY__")) { clearTimeout(timeout); resolve(); } });
+    child.stderr.on("data", (bytes) => { log += String(bytes); });
+    child.once("exit", () => { clearTimeout(timeout); reject(new Error("Vite arrêté avant écoute : " + log.slice(-4000))); });
   });
 }
 async function stop() {

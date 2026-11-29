@@ -24,7 +24,10 @@ function SeaMap({ projects, onOpenProject, onCreateProject }) {
 function PriorityBoard({ projects, actions, loading, error, onOpenProject }) {
   // Classement transparent des projets à partir des actions reconnues.
   const priorities = rankProjects(projects, actions);
+  const [showAll, setShowAll] = useState(false);
+  const [filter, setFilter] = useState("all");
   const alerts = priorities.filter((project) => project.overdue > 0 || project.pending > 0 || project.upcoming > 0);
+  const displayed = priorities.filter((project) => filter === "all" || (filter === "alerts" && (project.overdue > 0 || project.pending > 0 || project.upcoming > 0)));
 
   return (
     <section className="priorities-board" aria-label="Classement des îles">
@@ -34,9 +37,10 @@ function PriorityBoard({ projects, actions, loading, error, onOpenProject }) {
       </div>
       {loading ? <p className="data-state">Chargement des priorités…</p> : null}
       {error ? <p className="data-state error">{error}</p> : null}
+      <details className="priority-details"><summary>{alerts.length ? `${alerts.length} île(s) à surveiller · afficher les priorités` : "Consulter le classement et le répertoire"}</summary>
       {!loading && !error && alerts.length ? <div className="pont-alerts" role="status"><Bell size={17} /><div><strong>{alerts.length} île{alerts.length > 1 ? "s" : ""} à surveiller</strong><div className="pont-alert-links">{alerts.map((project) => <button key={project.slug} type="button" onClick={() => onOpenProject(project)}>{project.name} · {project.overdue ? `${project.overdue} en retard` : project.upcoming ? `${project.upcoming} échéance(s) proche(s)` : `${project.pending} à valider`}</button>)}</div></div></div> : null}
       {!loading && !error ? <div className="priorities-grid">
-        {priorities.filter((project) => project.activeCount || project.pending || project.overdue || project.upcoming).slice(0, 3).map((project, index) => (
+        {priorities.slice(0, 3).map((project, index) => (
           <article className={`priority-card ${project.tone}`} key={project.slug}>
             <span className="priority-rank">{index + 1}</span>
             <div>
@@ -47,9 +51,17 @@ function PriorityBoard({ projects, actions, loading, error, onOpenProject }) {
             </div>
           </article>
         ))}
-        {priorities.length > 0 && !priorities.some((project) => project.activeCount || project.pending || project.overdue || project.upcoming) ? <p className="data-state">Aucune relance prioritaire enregistrée.</p> : null}
-        {!priorities.length ? <p className="data-state">Le suivi apparaîtra après la création de votre première île.</p> : null}
+        {!priorities.length ? <p className="data-state">Aucune île enregistrée pour le moment.</p> : null}
       </div> : null}
+      {!loading && !error ? <div className="pont-island-list">
+        <div className="pont-island-list-heading"><strong>Répertoire des îles</strong><button type="button" onClick={() => setShowAll((previous) => !previous)} aria-expanded={showAll}>{showAll ? "Masquer la liste" : `Voir les ${priorities.length} îles`}</button></div>
+        {showAll ? <>
+          <label>Afficher <select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Toutes les îles</option><option value="alerts">Îles avec alertes</option></select></label>
+          <ul className="pont-island-directory">{displayed.map((project) => <li key={project.slug}><button type="button" onClick={() => onOpenProject(project)}><span>{priorities.indexOf(project) + 1}. {project.name}</span><small>{project.overdue ? `${project.overdue} en retard · ` : ""}{project.pending ? `${project.pending} à valider · ` : ""}{project.upcoming ? `${project.upcoming} bientôt · ` : ""}{project.activeCount} actions ouvertes</small></button></li>)}</ul>
+          {!displayed.length ? <p>Aucune île avec alerte.</p> : null}
+        </> : null}
+      </div> : null}
+      </details>
     </section>
   );
 }

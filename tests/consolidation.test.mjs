@@ -231,7 +231,7 @@ test("la navigation générale est isolée sans perdre ses dix destinations", ()
   assert.match(navigation, /export function Sidebar/u);
   assert.match(navigation, /export function StageHeader/u);
   for (const id of ["pont", "iles", "vigie", "escales", "journal", "besoins", "coffre", "longuevue", "manoeuvres", "caps"]) {
-    assert.ok(navigation.includes(`id: "${id}"`), `Menu absent : ${id}`);
+    assert.ok(read("src/features/navigation/navigation-model.js").includes(`id: "${id}"`), `Menu absent : ${id}`);
   }
 });
 
@@ -267,7 +267,7 @@ test("ouvrir une île affiche son Log Pose sans mélanger les projets", () => {
   const island = read("src/features/projects/IslandProjectView.jsx");
   const pont = read("src/features/pont/PontView.jsx");
   assert.match(island, /<LogPoseView key=\{project\.slug\} projectSlug=\{project\.slug\}/u);
-  assert.match(island, /className="project-island-home"/u);
+  assert.match(island, /className="island-mindmap"/u);
   assert.match(pont, /<PriorityBoard projects=\{projects\}/u);
   assert.match(pont, /Actions en retard, validations attendues/u);
   const logPose = read("src/features/log-pose/LogPoseView.jsx");

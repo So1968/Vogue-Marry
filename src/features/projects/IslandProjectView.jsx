@@ -6,7 +6,7 @@ import LogPoseView from "../log-pose/LogPoseView.jsx";
 export default function IslandProjectView({ project, onBack, initialSection = "carte", onPositionChange, onOpenManoeuvres, onOpenDocuments }) {
   const allowed = ["carte", "position", "cap", "reprise", "journal", "manoeuvres", "arsenal"];
   const [section, setSection] = useState(allowed.includes(initialSection) ? initialSection : "carte");
-  const [actions, setActions] = useState([]);
+  const [projectActions, setProjectActions] = useState([]);
   const [logPose, setLogPose] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -14,7 +14,7 @@ export default function IslandProjectView({ project, onBack, initialSection = "c
   useEffect(() => {
     let active = true;
     Promise.all([loadKnowledge("action", project.slug), loadLogPose(project.slug)])
-      .then(([knowledge, memory]) => { if (active) { setActions(knowledge.items); setLogPose(memory); } })
+      .then(([knowledge, memory]) => { if (active) { setProjectActions(knowledge.items); setLogPose(memory); } })
       .catch((problem) => { if (active) setError(problem.message || "La reprise de contexte est indisponible."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -41,7 +41,7 @@ export default function IslandProjectView({ project, onBack, initialSection = "c
       project.meetings?.length ? project.meetings.map((meeting) => [meeting.title, `${meeting.date || "Date à confirmer"} · ${meeting.status}`])
         : [["Aucune escale", "Préparer une première réunion pour commencer le journal."]] },
     manoeuvres: { label: "Manœuvres", subtitle: "Les tâches à réaliser, leur responsable et leur avancement", items:
-      actions.length ? actions.map((action) => [action.action || "Action à préciser", `${action.reviewStatus === "à valider" ? "À valider" : action.statut || "Validée"} · ${action.responsable || "Responsable à préciser"} · ${action.echeance || "Sans échéance"}`])
+      projectActions.length ? projectActions.map((action) => [action.action || "Action à préciser", `${action.reviewStatus === "à valider" ? "À valider" : action.statut || "Validée"} · ${action.responsable || "Responsable à préciser"} · ${action.echeance || "Sans échéance"}`])
         : [["Aucune action enregistrée", "Relire les journaux puis confirmer séparément les actions à suivre."]] },
     arsenal: { label: "Coffre et sources", subtitle: "Les traces conservées pour ce projet", items: [
       ["Escales", String(project.meetings?.length || 0)],
@@ -54,7 +54,7 @@ export default function IslandProjectView({ project, onBack, initialSection = "c
     ["cap", "Cap validé", decision?.decision || "Aucune décision validée"],
     ["reprise", "Reprendre ici", logPose?.nextDirection || project.next],
     ["journal", "Journal", `${project.meetings?.length || 0} escale(s) · contexte et comptes rendus`],
-    ["manoeuvres", "Manœuvres", `${actions.length} action(s) · tâches et suivi`],
+    ["manoeuvres", "Manœuvres", `${projectActions.length} action(s) · tâches et suivi`],
     ["arsenal", "Coffre", "Documents et sources du projet"],
   ];
   const current = sections[section];
@@ -73,7 +73,7 @@ export default function IslandProjectView({ project, onBack, initialSection = "c
           {branches.map(([id, label, text], index) => <button type="button" key={id} className={`island-mindmap-branch branch-${index}`} onClick={() => id === "arsenal" && onOpenDocuments ? onOpenDocuments(project.slug) : setSection(id)}><strong>{label}</strong><span>{text}</span></button>)}
         </div>
       </section>
-      <details className="log-pose-details"><summary>Log Pose · Déplier la mémoire de l’île</summary><LogPoseView projectSlug={project.slug} onNavigate={setSection} /></details>
+      <details className="log-pose-details"><summary>Log Pose · Déplier la mémoire de l’île</summary><LogPoseView key={project.slug} projectSlug={project.slug} onNavigate={setSection} /></details>
     </> : <article className="world-section">
       <div className="world-section-header"><h3>{current.label}</h3><p>{current.subtitle}</p></div>
       {section === "manoeuvres" ? <button type="button" className="project-open-button" onClick={() => onOpenManoeuvres(project.slug)}>Gérer et valider les manœuvres →</button> : null}

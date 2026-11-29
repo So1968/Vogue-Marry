@@ -127,3 +127,6 @@
   .island-mindmap-branch::after { display: none; }
   .workspace-guide { margin: 14px; padding: 18px; }
 }
+
+.priority-details > summary { cursor: pointer; padding: 12px 0; font: .82rem/1.5 Arial, sans-serif; color: #674f2d; }
+.priority-details[open] > summary { margin-bottom: 10px; }

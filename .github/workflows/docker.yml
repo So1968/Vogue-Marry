@@ -7,7 +7,7 @@ on:
 jobs:
   docker-local:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,3 +19,9 @@ jobs:
         run: docker compose build
       - name: Vérifier accès, audio original et persistance
         run: node scripts/validate-docker.mjs
+      - name: Installer la voix synthétique de recette
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends espeak-ng
+      - name: Vérifier une vraie transcription locale puis son classement hors réseau
+        run: node scripts/validate-local-transcription.mjs

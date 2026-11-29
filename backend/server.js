@@ -1,3 +1,4 @@
+import { createCrewStore, CrewError } from "./lib/crew-store.js";
 import { audioFileDigest, appendAudioFile, audioMatchesChunks } from "./lib/audio-files.js";
 import { browserAccessGuard, LOCAL_ORIGINS, loadInternalToken, INTERNAL_TOKEN_HEADER } from "./lib/local-access.js";
 import express from "express";
@@ -793,6 +794,18 @@ function findWaterSevenDocument(sourceId) {
     filePath: memoryPath(depositDir, sourceFile.name)
   };
 }
+
+const crewStore = createCrewStore(DATA_ROOT);
+function crewFailure(res, error) {
+  const status = error instanceof CrewError ? error.status : error.code === "VOGUE_PATH_OUTSIDE_ROOT" ? 400 : 500;
+  return res.status(status).json({ error: error instanceof CrewError ? error.message : "L’équipe locale est inaccessible. Les données existantes sont conservées." });
+}
+app.get("/api/crew", (_req, res) => {
+  try { res.json(crewStore.read()); } catch (error) { crewFailure(res, error); }
+});
+app.post("/api/crew", (req, res) => {
+  try { res.json(crewStore.save(req.body)); } catch (error) { crewFailure(res, error); }
+});
 
 app.get("/api/health", (req, res) => {
   res.json({

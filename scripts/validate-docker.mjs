@@ -12,7 +12,8 @@ function docker(args) {
   return result.stdout.trim();
 }
 const compose = (...args) => docker([...composeArgs, ...args]);
-const headers = { Origin: "http://localhost:5173", Referer: "http://localhost:5173/" };
+// Le serveur est détruit/recréé pendant le test : ne pas réutiliser ses anciennes sockets.
+const headers = { Origin: "http://localhost:5173", Referer: "http://localhost:5173/", Connection: "close" };
 const request = (route, options = {}) => fetch("http://127.0.0.1:5173" + route, {
   ...options, headers: { ...headers, ...options.headers }, signal: AbortSignal.timeout(30000),
 });

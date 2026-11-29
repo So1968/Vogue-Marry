@@ -120,7 +120,7 @@ async function validateJournalWorkflow(browser) {
     const request = route.request();
     const url = new URL(request.url());
     const pathname = url.pathname;
-    let body = {}, status = 200;
+    let body, status = 200;
     if (request.method() === "OPTIONS") {
       return route.fulfill({ status: 200, headers: cors, body: "" });
     }

@@ -27,7 +27,7 @@ jobs:
           cd ../baseline
           npm ci
           npm run build
-      - name: Tester navigation, formulaire et cadrage
+      - name: Tester navigation, cadrage et parcours journal/transcription
         run: node candidate/scripts/validate-navigation-ui.mjs baseline
       - uses: actions/upload-artifact@v4
         if: always()

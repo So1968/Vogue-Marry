@@ -1194,3 +1194,45 @@ test("API transcription : refuse un job ou un résultat lié hors mémoire", asy
     assert.equal(fs.readFileSync(result, "utf8"), '{"text":"TRANSCRIPTION_FICTIVE_HORS_RACINE"}');
   });
 });
+
+test("équipage API : contrôles d’accès, révisions et historique des participants", async () => {
+  await withServer("backend/server.js", 8010, async (home) => {
+    const url = "http://127.0.0.1:8010/api/crew";
+    const request = (body, origin = "http://localhost:5173") => fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
+    });
+    const initial = await (await fetch(url)).json();
+    assert.equal(initial.revision, "absent");
+    assert.deepEqual(initial.members, []);
+    assert.equal((await fetch(url, { headers: { Origin: "https://example.invalid" } })).status, 403);
+    assert.equal((await request({ revision: initial.revision, members: [] }, "https://example.invalid")).status, 403);
+    assert.equal((await request({ members: [] })).status, 400);
+    const saved = await request({ revision: initial.revision, members: [{ name: "Membre fictif Alpha", role: "Fonction fictive" }, { name: "Membre fictif Beta" }] });
+    assert.equal(saved.status, 200);
+    const current = await saved.json();
+    assert.equal(current.members.length, 2);
+    const project = await fetch("http://127.0.0.1:8010/api/projects", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Île fictive équipage" }),
+    });
+    assert.equal(project.status, 201);
+    const meeting = await fetch("http://127.0.0.1:8010/api/meetings/export", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectName: "Île fictive équipage", title: "Réunion fictive", meetingDate: "2026-01-01", meetingType: "réunion", participants: "Membre fictif Alpha, Invité fictif" }),
+    });
+    assert.equal(meeting.status, 201);
+    const created = await meeting.json();
+    const source = path.join(home, "VOGUE-MERRY-DONNEES", "01_PROJETS", created.projectSlug, "01_escales_reunions", created.meetingDirName, "donnees_escale.json");
+    const original = fs.readFileSync(source);
+    const results = await Promise.all([
+      request({ revision: current.revision, members: [{ name: "Membre fictif Gamma" }] }),
+      request({ revision: current.revision, members: [{ name: "Membre fictif Delta" }] }),
+    ]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+    assert.deepEqual(fs.readFileSync(source), original);
+    const after = await (await fetch(url)).json();
+    assert.equal(after.members.length, 1);
+    assert.ok(["Membre fictif Gamma", "Membre fictif Delta"].includes(after.members[0].name));
+    assert.notEqual(after.revision, current.revision);
+  });
+});

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { initialLinkedMeeting, linkedMeetingId } from "./features/meetings/transcription-selection.js";
+import { localTranscriptionCapabilities } from "./lib/transcription-capabilities.js";
 import "./transcription-view.css";
 
 const API = (import.meta.env.VITE_VOGUE_MARRY_API || "http://127.0.0.1:8010").replace(/\/+$/u, "");
@@ -93,6 +94,8 @@ export default function TranscriptionView() {
   const [speakerNotice, setSpeakerNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const localCapabilities = localTranscriptionCapabilities(health);
 
   const selectedMeeting = useMemo(
     () => escales.find((item) => item.id === meetingId) || null,
@@ -457,7 +460,11 @@ export default function TranscriptionView() {
           >
             <small>GRATUIT · SUR CE PC</small>
             <strong>Local renforcé</strong>
-            <span>large-v3-turbo + repérage local des interlocuteurs. Coût API : 0 $.</span>
+            <span>
+              {localCapabilities.model ? `Whisper local · modèle configuré : ${localCapabilities.model}.` : "Whisper local · modèle à vérifier."}
+              {" "}{localCapabilities.diarizationConfigured ? "Repérage des interlocuteurs configuré, à tester." : "Sans attribution automatique : voix à confirmer."}
+              {" "}Coût API : 0 $.
+            </span>
           </button>
           <button
             type="button"
@@ -473,7 +480,7 @@ export default function TranscriptionView() {
         <div className="transcription-statusline">
           <strong>{mode === "high" ? "Contrôle renforcé" : "Moteur local renforcé"}</strong>
           <span className={engineReady ? "ready" : "not-ready"}>
-            {healthChecking ? "Vérification en cours…" : engineReady ? `Prérequis disponibles · ${health?.localModel || "large-v3-turbo"}` : "Configuration à vérifier"}
+            {healthChecking ? "Vérification en cours…" : engineReady ? `Prérequis disponibles · ${localCapabilities.model || "Whisper local"}` : "Configuration à vérifier"}
           </span>
         </div>
 
@@ -491,8 +498,8 @@ export default function TranscriptionView() {
 
         {health?.localEngineReady && !health?.pyannoteInstalled ? (
           <div className="transcription-callout">
-            <strong>Reconnaissance des voix à installer</strong>
-            <div>Les dépendances Whisper sont disponibles, mais celles de Pyannote ne sont pas chargées. Relance <code>npm run transcription:setup</code> pour ajouter gratuitement le repérage des interlocuteurs.</div>
+            <strong>Voix à confirmer</strong>
+            <div>Whisper est disponible, sans attribution automatique des voix sur cette installation. Les noms des participants restent à confirmer manuellement.</div>
           </div>
         ) : null}
 
@@ -538,10 +545,10 @@ export default function TranscriptionView() {
           </div>
         ) : null}
 
-        {health?.localDiarizationReady ? (
+        {localCapabilities.diarizationConfigured ? (
           <div className="transcription-callout">
-            <strong>Interlocuteurs · gratuit</strong>
-            <div>Pyannote est prêt. La liste de l’escale sert de contexte, mais Vogue Marry ne force pas le nombre de voix et n’associe automatiquement un nom qu’après une présentation explicite de la personne.</div>
+            <strong>Repérage des interlocuteurs configuré</strong>
+            <div>Les dépendances et le jeton sont configurés ; l’accès au modèle et le résultat restent à vérifier sur un audio de test. La liste de l’escale sert de contexte : les identités incertaines restent à confirmer.</div>
           </div>
         ) : null}
 
@@ -619,7 +626,7 @@ export default function TranscriptionView() {
                 ? (audioDuration
                   ? <><strong>{formatUsd(estimatedCost)}</strong> · seule la seconde lecture GPT est payante. Le repérage des voix reste local et gratuit.</>
                   : <>Calcul de la durée en cours…</>)
-                : <><strong>0 $</strong> · transcription et repérage des interlocuteurs en local.</>}
+                : <><strong>0 $</strong> · transcription locale. Les voix incertaines restent à confirmer.</>}
             </div>
           </div>
         ) : null}

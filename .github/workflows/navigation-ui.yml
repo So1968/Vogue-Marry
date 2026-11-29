@@ -1,0 +1,36 @@
+name: Navigation et cadrage
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  navigation-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: d0b1ccdfa8b7b8146a57f37743b14be74edae157
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Construire avant et après
+        run: |
+          cd candidate
+          npm ci
+          npm run build
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps firefox
+          cd ../baseline
+          npm ci
+          npm run build
+      - name: Tester navigation, formulaire et cadrage
+        run: node candidate/scripts/validate-navigation-ui.mjs baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: navigation-avant-apres
+          path: candidate/work/navigation-ui

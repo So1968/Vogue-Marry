@@ -19,11 +19,11 @@ function DocumentCard({ document, projects, selectedProject, onProjectChange, on
           <small>{document.source}</small>
           <h3>{document.fileName}</h3>
         </div>
-        <span className={`document-status${pending ? " pending" : ""}`}>{pending ? "À valider" : "Classé"}</span>
+        <span className={`document-status${pending ? " pending" : ""}`}>{pending ? "À classer" : "Classé"}</span>
       </div>
       <p className="document-meta">{document.category} · {document.size} · {formatDate(document.modifiedAt)}</p>
       {document.projectName ? <p className="document-project">Île liée : <strong>{document.projectName}</strong></p> : null}
-      <p className="document-path">Mémoire locale · {document.relativePath}</p>
+      <details className="source-file-details"><summary>Informations du fichier</summary><p className="document-path">Mémoire locale · {document.relativePath}</p></details>
 
       {pending ? (
         <div className="document-review">
@@ -40,7 +40,7 @@ function DocumentCard({ document, projects, selectedProject, onProjectChange, on
           <div className="document-review-actions">
             <label>
               Valider dans l’île
-              <select value={selectedProject} onChange={(event) => onProjectChange(document.id, event.target.value)} disabled={busy}>
+              <select aria-label={`Île de classement pour ${document.fileName}`} value={selectedProject} onChange={(event) => onProjectChange(document.id, event.target.value)} disabled={busy}>
                 <option value="">Choisir une île</option>
                 {projects.map((project) => <option value={project.slug} key={project.slug}>{project.name}</option>)}
               </select>
@@ -55,10 +55,10 @@ function DocumentCard({ document, projects, selectedProject, onProjectChange, on
   );
 }
 
-export default function DocumentsView({ projects = [] }) {
+export default function DocumentsView({ projects = [], initialProjectFilter = "" }) {
   const [documents, setDocuments] = useState([]);
   const [pendingCount, setPendingCount] = useState(0);
-  const [projectFilter, setProjectFilter] = useState("");
+  const [projectFilter, setProjectFilter] = useState(initialProjectFilter);
   const [selectedProjects, setSelectedProjects] = useState({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -70,7 +70,7 @@ export default function DocumentsView({ projects = [] }) {
     setLoading(true);
     setError("");
     try {
-      const payload = await loadDocuments(projectFilter);
+      const payload = await loadDocuments();
       setDocuments(payload.documents);
       setPendingCount(payload.pendingCount);
     } catch (requestError) {
@@ -78,7 +78,7 @@ export default function DocumentsView({ projects = [] }) {
     } finally {
       setLoading(false);
     }
-  }, [projectFilter]);
+  }, []);
 
   useEffect(() => {
     refreshDocuments();
@@ -101,7 +101,7 @@ export default function DocumentsView({ projects = [] }) {
           failures.push(`${file.name} : ${requestError.message || "dépôt impossible"}`);
         }
       }
-      if (completed) setNotice(`${completed} document${completed > 1 ? "s" : ""} déposé${completed > 1 ? "s" : ""} dans le Coffre, à vérifier et classer.`);
+      if (completed) setNotice(`${completed} document${completed > 1 ? "s" : ""} déposé${completed > 1 ? "s" : ""} dans l’entrée « À classer ». Choisissez une île puis validez le classement.`);
       if (failures.length) setError(`${failures.length} échec(s) : ${failures.join(" ; ")}`);
       if (completed) await refreshDocuments();
     } finally {
@@ -127,7 +127,7 @@ export default function DocumentsView({ projects = [] }) {
   }
 
   async function handleValidate(document) {
-    const projectSlug = selectedProjects[document.id];
+    const projectSlug = selectedProjects[document.id] ?? projectFilter;
     if (!projectSlug) return;
 
     setBusy(document.id);
@@ -159,14 +159,14 @@ export default function DocumentsView({ projects = [] }) {
         onDragOver={(event) => { if (!busy) { event.preventDefault(); setDragging(true); } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
         onDrop={handleDrop}>
-        <strong>Glissez vos documents dans le Coffre au trésor</strong>
+        <strong>Déposez les documents à classer dans une île</strong>
         <span>Ou utilisez le bouton « Déposer des documents » ci-dessous. Plusieurs fichiers possibles.</span>
       </div>
 
       <div className="documents-toolbar">
         <label>
           Filtrer par île
-          <select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} disabled={busy === "upload"}>
+          <select aria-label="Filtrer par île" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} disabled={busy === "upload"}>
             <option value="">Toutes les îles</option>
             {projects.map((project) => <option value={project.slug} key={project.slug}>{project.name}</option>)}
           </select>
@@ -177,28 +177,23 @@ export default function DocumentsView({ projects = [] }) {
         </label>
       </div>
 
-      {notice ? <p className="meeting-notice">{notice}</p> : null}
-      {error ? <p className="data-state error">{error}</p> : null}
+      {notice ? <p className="meeting-notice" role="status">{notice}</p> : null}
+      {error ? <p className="data-state error" role="alert">{error}</p> : null}
       {loading ? <p className="data-state">Lecture des documents locaux…</p> : null}
-      {!loading && !error && !documents.length ? (
-        <div className="data-empty">
-          <h3>Le Coffre est vide</h3>
-          <p>Déposez un document ou rangez une pièce jointe dans une île pour la retrouver ici.</p>
-        </div>
-      ) : null}
-      <div className="document-list">
-        {documents.map((document) => (
-          <DocumentCard
-            key={document.id}
-            document={document}
-            projects={projects}
-            selectedProject={selectedProjects[document.id] || ""}
-            onProjectChange={chooseProject}
-            onValidate={handleValidate}
-            busy={busy === document.id}
-          />
-        ))}
-      </div>
+      {!loading && !error ? <>
+        <section aria-label="Documents à classer">
+          <h3>À classer</h3><p>Les dépôts restent ici jusqu’à votre validation, quel que soit le filtre de l’île.</p>
+          <div className="document-list">
+            {documents.filter((document) => document.reviewStatus === "à valider").map((document) => <DocumentCard key={document.id} document={document} projects={projects} selectedProject={selectedProjects[document.id] ?? projectFilter} onProjectChange={chooseProject} onValidate={handleValidate} busy={Boolean(busy)} />)}
+          </div>
+          {!documents.some((document) => document.reviewStatus === "à valider") ? <p>Aucun dépôt en attente de classement.</p> : null}
+        </section>
+        <section aria-label="Documents classés dans le Coffre">
+          <h3>Documents classés</h3>
+          <div className="document-list">{documents.filter((document) => document.reviewStatus !== "à valider" && (!projectFilter || document.projectSlug === projectFilter)).map((document) => <DocumentCard key={document.id} document={document} projects={projects} busy={false} />)}</div>
+          {!documents.some((document) => document.reviewStatus !== "à valider" && (!projectFilter || document.projectSlug === projectFilter)) ? <p>Aucun document classé{projectFilter ? " dans cette île" : ""}. Les dépôts à vérifier apparaissent ci-dessus.</p> : null}
+        </section>
+      </> : null}
     </section>
   );
 }

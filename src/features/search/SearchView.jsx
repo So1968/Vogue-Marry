@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import ReadableSource from "./ReadableSource.jsx";
+import { sourceTitle } from "./readable-source.js";
 import { readMemorySource, searchMemory } from "../../lib/local-api.js";
 
-export default function SearchView({ projects = [], onOpenProject }) {
+export default function SearchView({ projects = [], onOpenProject, initialProjectFilter = "" }) {
   const [query, setQuery] = useState("");
-  const [projectFilter, setProjectFilter] = useState("");
+  const [projectFilter, setProjectFilter] = useState(initialProjectFilter);
+  const sourceRequest = useRef(0);
   const [results, setResults] = useState([]);
   const [source, setSource] = useState(null);
   const [sourceBusy, setSourceBusy] = useState("");
@@ -14,7 +17,9 @@ export default function SearchView({ projects = [], onOpenProject }) {
   async function handleSubmit(event) {
     event.preventDefault();
     const value = query.trim();
+    sourceRequest.current++;
     setSource(null);
+    setSourceBusy("");
     setSourceError("");
     if (!value) {
       setResults([]);
@@ -33,18 +38,21 @@ export default function SearchView({ projects = [], onOpenProject }) {
 
   async function handleReadSource(result) {
     const key = `${result.projectSlug}/${result.relativePath}`;
-    if (source?.relativePath === result.relativePath) {
+    const request = ++sourceRequest.current;
+    if (source?.key === key) {
       setSource(null);
+      setSourceBusy("");
       return;
     }
     setSourceBusy(key);
     setSourceError("");
     try {
-      setSource(await readMemorySource(result.relativePath, result.projectSlug));
+      const payload = await readMemorySource(result.relativePath, result.projectSlug);
+      if (request === sourceRequest.current) setSource({ ...payload, key });
     } catch (requestError) {
-      setSourceError(requestError.message || "Impossible de lire cette source.");
+      if (request === sourceRequest.current) setSourceError(requestError.message || "Impossible de lire cette source.");
     } finally {
-      setSourceBusy("");
+      if (request === sourceRequest.current) setSourceBusy("");
     }
   }
 
@@ -74,17 +82,18 @@ export default function SearchView({ projects = [], onOpenProject }) {
       <div className="search-results">
         {results.map((result) => (
           <article className="generic-card search-result" key={`${result.projectSlug}/${result.relativePath}`}>
-            <small>{result.projectSlug || "Mémoire générale"}</small>
-            <h3>{result.fileName}</h3>
+            <small>{projects.find((project) => project.slug === result.projectSlug)?.name || "Mémoire générale"}</small>
+            <h3>{sourceTitle(result.fileName)}</h3>
             <p>{result.snippet}</p>
-            <span>{result.relativePath}</span>
+            <details className="source-file-details"><summary>Informations du fichier</summary><p>{result.fileName}</p><p>{result.relativePath}</p></details>
             <button type="button" className="search-read-button" onClick={() => handleReadSource(result)} disabled={sourceBusy === `${result.projectSlug}/${result.relativePath}`}>
-              {sourceBusy === `${result.projectSlug}/${result.relativePath}` ? "Lecture…" : source?.relativePath === result.relativePath ? "Masquer la source" : "Lire la source"}
+              {sourceBusy === `${result.projectSlug}/${result.relativePath}` ? "Lecture…" : source?.key === `${result.projectSlug}/${result.relativePath}` ? "Fermer le document" : "Lire le document"}
             </button>
-            {source?.relativePath === result.relativePath ? (
+            {source?.key === `${result.projectSlug}/${result.relativePath}` ? (
               <div className="search-source">
-                <small>{source.fileName}{source.truncated ? " · extrait limité" : ""}</small>
-                <pre>{source.content}</pre>
+                <small>{sourceTitle(source.fileName)}{source.truncated ? " · extrait limité" : ""}</small>
+                <ReadableSource content={source.content} />
+                <details className="source-file-details"><summary>Voir le texte source</summary><pre>{source.content}</pre></details>
               </div>
             ) : null}
           </article>

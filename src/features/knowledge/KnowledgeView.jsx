@@ -5,7 +5,7 @@ const VIEW_CONFIG = {
   action: {
     title: "Manœuvres",
     kicker: "Actions à mener",
-    description: "Les propositions viennent uniquement des journaux de bord validés. Vérifiez chaque action avant de la conserver.",
+    description: "Les manœuvres sont les tâches à réaliser, avec un responsable, une échéance et un état d’avancement. Elles sont proposées à partir des journaux validés, puis confirmées séparément.",
     emptyTitle: "Aucune manœuvre validée",
     emptyText: "Les actions apparaîtront ici après validation d’un journal de bord.",
     textLabel: "Action à mener"
@@ -20,8 +20,8 @@ const VIEW_CONFIG = {
   },
   need: {
     title: "Besoins",
-    kicker: "Construction",
-    description: "Les besoins repérés en réunion restent à préciser et à valider avant d’orienter la construction.",
+    kicker: "Ce qui manque pour avancer",
+    description: "Un besoin décrit une attente, une information, un document ou une ressource qui manque au projet. Précisez-le puis validez-le.",
     emptyTitle: "Aucun besoin identifié",
     emptyText: "Les besoins apparaîtront ici après validation d’un journal de bord ou d’un marqueur d’escale.",
     textLabel: "Besoin utilisateur"

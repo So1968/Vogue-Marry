@@ -1,0 +1,18 @@
+name: vogue-marry-essai
+services:
+  vogue-marry:
+    image: vogue-marry-local:essai
+    build: .
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - donnees-essai:/home/node
+    environment:
+      VOGUE_WHISPER_MODEL: base
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 20s
+volumes:
+  donnees-essai:

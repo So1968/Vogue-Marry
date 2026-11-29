@@ -1,0 +1,21 @@
+name: Recette Docker locale
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+jobs:
+  docker-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Vérifier la configuration Compose
+        run: docker compose config --quiet
+      - name: Construire l'image CPU sans poids de modèles
+        run: docker compose build
+      - name: Vérifier accès, audio original et persistance
+        run: node scripts/validate-docker.mjs

@@ -8,7 +8,7 @@ function SeaMap({ projects, onOpenProject, onCreateProject }) {
   return (
     <section className="sea-map framed-sea-map" aria-label="Vue d’ensemble des îles">
       <header className="framed-map-heading"><Compass size={23} aria-hidden="true" /><div><h3>Vue d’ensemble des îles</h3><p>Choisissez une île pour retrouver le fil du projet.</p></div></header>
-      <div className="sea-map-canvas" style={{ backgroundImage: `url(${navigationChart})` }}>
+      <div className="sea-map-canvas" style={{ backgroundImage: `url("${navigationChart}")` }}>
         {projects.length ? <nav className="island-map-links" aria-label="Îles de la mémoire locale">
           {projects.map((project) => <button type="button" className="island-map-link" key={project.slug} onClick={() => onOpenProject(project)}>
             <MapPin size={26} aria-hidden="true" /><strong>{project.name}</strong>

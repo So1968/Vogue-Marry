@@ -130,3 +130,8 @@
 
 .priority-details > summary { cursor: pointer; padding: 12px 0; font: .82rem/1.5 Arial, sans-serif; color: #674f2d; }
 .priority-details[open] > summary { margin-bottom: 10px; }
+
+.workflow-layout .framed-sea-map::before, .workflow-layout .framed-sea-map::after { display: none; content: none; }
+.workflow-layout .priorities-board { color: #f2ddae; }
+.workflow-layout .priorities-heading > span, .workflow-layout .priority-details > summary { color: #e7d1a4; }
+.island-mindmap-center { align-self: stretch; }

@@ -10,7 +10,7 @@ export const NAVIGATION_ITEMS = [
   { id: "manoeuvres", label: "Manœuvres", title: "Manœuvres", subtitle: "Suivre les tâches, leurs responsables et leur avancement", icon: "Sailboat" },
   { id: "caps", label: "Caps validés", title: "Caps validés", subtitle: "Retrouver les décisions confirmées", icon: "Compass" },
 ];
-export const WORKDAY_FLOW = ["pont", "iles", "escales", "journal", "besoins", "manoeuvres", "caps", "coffre", "longuevue"];
+export const WORKDAY_FLOW = ["pont", "iles", "escales", "journal", "caps", "besoins", "manoeuvres", "coffre", "longuevue"];
 const TOOLS = [
   { id: "reglages", label: "Paramètres", title: "Paramètres", subtitle: "Affichage et vérification des services locaux" },
   { id: "aide", label: "Aide", title: "Prendre en main Vogue Marry", subtitle: "Du projet à la réunion, puis aux décisions et aux actions" },

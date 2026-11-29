@@ -1,4 +1,4 @@
-/* global document, innerWidth */
+/* global document, innerWidth, getComputedStyle */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -90,6 +90,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Afficher le menu", exact: true }).waitFor();
   await page.locator(".island-map-link").first().waitFor();
+  assert.notEqual(await page.locator(".sea-map-canvas").evaluate((element) => getComputedStyle(element).backgroundImage), "none", "Le fond de carte doit être chargé");
   await shot(page, "apres-pont");
   const positions = await page.evaluate(() => {
     const map = document.querySelector(".framed-sea-map").getBoundingClientRect();

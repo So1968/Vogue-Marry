@@ -7,7 +7,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 export default defineConfig([
   globalIgnores(['dist', '.venv-transcription/**', 'work/**']),
   {
-    files: ['backend/**/*.js', 'tests/**/*.mjs', 'docker/**/*.mjs', 'scripts/validate-docker.mjs', 'scripts/validate-navigation-ui.mjs', 'vite.config.js', 'eslint.config.js'],
+    files: ['backend/**/*.js', 'tests/**/*.mjs', 'docker/**/*.mjs', 'scripts/validate-docker.mjs', 'scripts/validate-navigation-ui.mjs', 'scripts/validate-local-transcription.mjs', 'scripts/validate-meeting-workflow-ui.mjs', 'vite.config.js', 'eslint.config.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       globals: globals.node,

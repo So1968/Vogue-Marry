@@ -22,8 +22,6 @@ export default function MeetingModePanel({ projects, onSaved }) {
   const [meetingType, setMeetingType] = useState("réunion");
   const [participants, setParticipants] = useState("");
   const [guests, setGuests] = useState("");
-  const defaultMembersRef = useRef([]);
-  const participantsTouchedRef = useRef(false);
   const [context, setContext] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -124,10 +122,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
       setError("Sélectionnez d’abord une île / un projet.");
       return;
     }
-    if (!title.trim()) {
-      setError("Donnez un titre à cette escale avant de démarrer.");
-      return;
-    }
+    const effectiveTitle = title.trim() || "Réunion du " + new Date().toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
     let liveSession;
     try { liveSession = await recoverDurableAudioSession(); } catch (storageError) {
       setError("Vérification du stockage audio impossible : " + storageError.message);
@@ -150,12 +145,13 @@ export default function MeetingModePanel({ projects, onSaved }) {
         return;
       }
       streamRef.current = stream;
+      setTitle(effectiveTitle);
       const recorder = new MediaRecorder(stream);
       const meeting = await exportMeeting({
         projectName: selectedProject.name,
         meetingDate: new Date().toISOString().slice(0, 10),
         meetingType,
-        title: title.trim(),
+        title: effectiveTitle,
         participants: parseParticipants(mergeParticipants(participants, guests)),
         context: context.trim(),
         rawNotes: JSON.stringify(markersRef.current)
@@ -251,11 +247,10 @@ export default function MeetingModePanel({ projects, onSaved }) {
           markersRef.current = [];
           setTitle("");
           setMeetingType("réunion");
-          setParticipants(defaultMembersRef.current.join(", "));
-      setGuests("");
-      participantsTouchedRef.current = false;
+          setParticipants("");
+          setGuests("");
           setContext("");
-          onSaved?.();
+          onSaved?.(session);
         } catch (saveError) {
           if (mountedRef.current) setError("Audio à récupérer : " + (saveError.message || "sauvegarde incomplète"));
         } finally {
@@ -310,7 +305,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
         clearLocalMarkers(recoverableSession.sessionId);
         setRecoverableSession(null);
         setNotice("Blocs audio récupérés et finalisés. Vérifiez l'écoute.");
-        onSaved?.();
+        onSaved?.(recoverableSession);
       }
     } catch (saveError) {
       setError("La récupération reste nécessaire : " + (saveError.message || "échec de transfert"));
@@ -384,7 +379,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
         <div>
           <p className="data-kicker">Nouvelle escale</p>
           <h3>Préparer la réunion</h3>
-          <p>Choisissez l’île, les participants, puis posez seulement les marqueurs importants pendant l’échange.</p>
+          <p>Choisissez l’île et, si besoin, les participants. À l’arrêt : audio sauvegardé, transcription locale, puis document rangé dans cette île.</p>
         </div>
         <div className="meeting-setup-fields">
           <label>
@@ -396,7 +391,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
           </label>
           <label>
             Titre de l’escale
-            <input value={title} onChange={(event) => setTitle(event.target.value)} disabled={isRecording || saving} placeholder="Ex. réunion de cadrage" />
+            <input value={title} onChange={(event) => setTitle(event.target.value)} disabled={isRecording || saving} placeholder="Facultatif — titre daté automatique" />
           </label>
           <label>
             Type d’escale
@@ -408,17 +403,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
               <option value="suivi">Suivi</option>
             </select>
           </label>
-          <label>
-            Participants
-            <input value={participants} onChange={(event) => { participantsTouchedRef.current = true; setParticipants(event.target.value); }} disabled={isRecording || saving} placeholder="Intervenant 1, Intervenant 2…" />
-          </label>
-          <label>Invités ou personnes ajoutées à la préparation
-            <input value={guests} onChange={(event) => setGuests(event.target.value)} disabled={isRecording || saving} placeholder="Noms séparés par des virgules" />
-          </label>
-          <CrewSelector value={participants} onChange={(value) => { participantsTouchedRef.current = true; setParticipants(value); }} onDefaultMembers={(names, apply = true) => {
-            defaultMembersRef.current = names;
-            if (apply && !participantsTouchedRef.current && !startingRef.current && !recorderRef.current && !activeSessionRef.current) setParticipants(names.join(", "));
-          }} disabled={isRecording || saving} />
+          <CrewSelector value={participants} onChange={setParticipants} guestValue={guests} onGuestChange={setGuests} disabled={isRecording || saving} />
           <label className="meeting-context-field">
             Objectif / contexte de l’escale
             <textarea value={context} onChange={(event) => setContext(event.target.value)} disabled={isRecording || saving} placeholder="Pourquoi cette réunion a lieu, ce qu’il faut comprendre ou décider…" rows={2} />
@@ -433,7 +418,7 @@ export default function MeetingModePanel({ projects, onSaved }) {
           <button type="button" disabled={saving} onClick={exportEmergencyAudio}>Exporter les fragments audio (secours)</button>
         </div>
       ) : null}
-      {notice ? <p className="meeting-notice">{notice}</p> : null}
+      {notice ? <p className="meeting-notice" role="status">{notice}</p> : null}
       {error ? <p className="data-state error">{error}</p> : null}
       <MeetingMode
         projectName={selectedProject?.name}

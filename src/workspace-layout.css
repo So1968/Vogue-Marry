@@ -159,3 +159,32 @@
 .workflow-layout .meetings-view .data-toolbar { color: #243b43; }
 .workflow-layout .meetings-view .data-toolbar p { color: #675438; }
 .workflow-layout .meetings-view .data-kicker { color: #5b482e !important; }
+
+/* Parcours de réunion : une zone de lecture et un ordre de traitement visibles. */
+.workflow-layout .meetings-view > .data-toolbar,
+.workflow-layout .meetings-view > .meeting-card,
+.workflow-layout .meetings-view > .meeting-mode-shell,
+.workflow-layout .meetings-view > .meeting-list { width: 100%; max-width: 1180px; margin-left: auto; margin-right: auto; }
+.workflow-layout .meetings-view .meeting-list { grid-template-columns: minmax(0, 1fr); }
+.workflow-layout .meetings-view .meeting-setup { grid-template-columns: minmax(0, 1fr); }
+.workflow-layout .meetings-view > .latest-meeting { margin-bottom: 24px; border: 2px solid #98713a; }
+.meeting-workflow { margin: 18px 0; padding: 18px; border: 1px solid #b28d4d; border-radius: 8px; background: #fff8e8; color: #243b43; font: .88rem/1.6 Arial, sans-serif; }
+.meeting-workflow-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0; list-style: none; }
+.meeting-workflow-steps li { padding: 10px 12px; border: 1px solid #b49a6b; border-radius: 6px; color: #604b2e; background: #f1e4c6; font-weight: 700; }
+.meeting-workflow-steps .complete { color: #244b3a; background: #e4eee7; border-color: #73927b; }
+.meeting-workflow-steps .current { color: #fff0ca; background: #0b3b50; border-color: #0b3b50; }
+.meeting-workflow .workflow-status { color: #243b43; }
+.meeting-workflow .workflow-error { color: #842d24; }
+.meeting-workflow progress { display: block; width: 100%; max-width: 600px; height: 16px; accent-color: #0b3b50; }
+.meeting-workflow button, .edit-report-button { padding: 9px 12px; border: 1px solid #98713a; border-radius: 5px; color: #243b43; background: #f2dfb0; font: inherit; cursor: pointer; }
+.meeting-workflow button:disabled { opacity: .6; cursor: default; }
+.meeting-document { margin-top: 20px; padding: 20px; border: 1px solid #c5aa77; border-radius: 6px; background: #fffdf7; color: #243b43; }
+.meeting-document h4 { margin: 0 0 12px; font: 700 1.25rem/1.4 Georgia, serif; }
+.meeting-document > p { color: #243b43; }
+.meeting-transcript-segment { display: flex; flex-direction: column; gap: 5px; max-width: 80ch; margin: 18px auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meeting-transcript-speaker { color: #604b2e; font-weight: 700; font-size: .8rem; }
+.meeting-report .readable-source { padding: 10px; }
+@media (max-width: 620px) {
+  .meeting-workflow, .meeting-document { padding: 12px; }
+  .meeting-workflow-steps { grid-template-columns: minmax(0, 1fr); }
+}

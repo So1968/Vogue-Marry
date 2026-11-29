@@ -363,6 +363,8 @@ async function transcribeLocal(jobId, sourcePath, progressStart = 5, progressEnd
     if (event.type === "audio_meta") {
       duration = Number(event.duration) || duration;
       writeStatus(jobId, { state: "transcribing", message: `Transcription locale renforcée (${formatClock(duration)})…`, duration, progress: progressStart });
+    } else if (event.type === "model_loading") {
+      writeStatus(jobId, { state: "transcribing", message: "Chargement du modèle local " + LOCAL_MODEL + ". Le premier téléchargement peut prendre quelques minutes.", progress: progressStart });
     } else if (event.type === "engine_ready") {
       writeStatus(jobId, { state: "transcribing", message: `Transcription locale · ${LOCAL_MODEL}…`, duration, progress: progressStart + 2 });
     } else if (event.type === "segment") {
@@ -805,6 +807,7 @@ function queueTranscription({ jobId, sourcePath, originalName, size, mode, conte
       configuration
     });
 
+    if (mode === "local" && meeting?.id) selectMeetingJob(meeting.id, jobId);
     activeJobs.add(jobId);
     setImmediate(() => {
       processJob(jobId, sourcePath, originalName, mode, context, participants, meeting, configuration).then(
@@ -1134,13 +1137,31 @@ function knownMeetingForRequest(req) {
   if (!dataPath || !fs.existsSync(dataPath)) throw new MeetingAudioError("Escale introuvable.", 404);
   return { meeting, meetingDir: path.dirname(dataPath), dataPath };
 }
+function meetingJobSelectionPath(meetingId) {
+  const key = createHash("sha256").update(meetingId).digest("hex");
+  return memoryPath(ROOT, "_meeting_jobs", key + ".json");
+}
+function selectMeetingJob(meetingId, jobId) {
+  const file = meetingJobSelectionPath(meetingId);
+  const previous = readJsonIfExists(file);
+  if (previous?.meetingId === meetingId && previous.jobId === jobId) return;
+  writeJson(file, { meetingId, jobId, updatedAt: timestamp() });
+}
+
 function latestMeetingJob(meetingId) {
+  const selection = readJsonIfExists(meetingJobSelectionPath(meetingId));
+  if (selection?.meetingId === meetingId && requestJobDir(selection.jobId)) {
+    const status = readJsonIfExists(statusPath(selection.jobId));
+    if (status?.meetingId === meetingId && status.mode === "local") {
+      return { ...runtimeJobStatus(selection.jobId, status, activeJobs), jobId: selection.jobId };
+    }
+  }
   const found = [];
   for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith("_")) continue;
     let status;
     try { status = readJsonIfExists(memoryPath(jobDir(entry.name), "status.json")); } catch { continue; }
-    if (status?.meetingId === meetingId) found.push({ jobId: entry.name, status });
+    if (status?.meetingId === meetingId && status.mode === "local") found.push({ jobId: entry.name, status });
   }
   found.sort((a, b) => String(b.status.createdAt || b.jobId).localeCompare(String(a.status.createdAt || a.jobId)));
   const latest = found[0];
@@ -1180,6 +1201,15 @@ function restoreCachedMeeting(jobId, meetingInfo) {
     message: result.persistedToMeeting ? "Transcription terminée et rangée dans le projet."
       : "Transcription terminée. Le rangement dans le projet reste à reprendre."
   });
+  if (!result.persistedToMeeting) {
+    throw new MeetingAudioError("La transcription est conservée, mais le rangement a échoué. Réessayez le rangement.", 500);
+  }
+}
+function reuseMeetingTranscription(reusable, info) {
+  selectMeetingJob(info.meeting.id, reusable.jobId);
+  if (reusable.state === "done") restoreCachedMeeting(reusable.jobId, info);
+  return { statusCode: 200, body: { status: reusable.state === "done" ? "cached" : "already-running",
+    jobId: reusable.jobId, mode: "local", cached: reusable.state === "done", alreadyRunning: reusable.state !== "done" } };
 }
 async function startMeetingTranscription(meetingInfo) {
   const { meeting, meetingDir } = meetingInfo;
@@ -1192,11 +1222,7 @@ async function startMeetingTranscription(meetingInfo) {
   const configuration = engineConfiguration(mode);
   const cacheKey = transcriptionCacheKey({ audioHash, mode, participants, context, meetingId: meeting.id, configuration });
   const reusable = findReusableJob(cacheKey, configuration);
-  if (reusable) {
-    if (reusable.state === "done") restoreCachedMeeting(reusable.jobId, meetingInfo);
-    return { statusCode: 200, body: { status: reusable.state === "done" ? "cached" : "already-running",
-      jobId: reusable.jobId, mode, cached: reusable.state === "done", alreadyRunning: reusable.state !== "done" } };
-  }
+  if (reusable) return reuseMeetingTranscription(reusable, meetingInfo);
   const jobId = timestamp().replace(/[:.]/g, "-") + "_" + randomUUID().slice(0, 8);
   const dir = jobDir(jobId);
   fs.mkdirSync(dir, { recursive: true });
@@ -1205,6 +1231,10 @@ async function startMeetingTranscription(meetingInfo) {
   const copiedHash = await fileSha256(sourcePath);
   verifyMeetingSource(source);
   if (copiedHash !== audioHash) throw new MeetingAudioError("La copie audio n’a pas pu être vérifiée. L’original est conservé.");
+  // L’ancienne route d’upload a pu recevoir les mêmes octets pendant la copie.
+  // Recontrôler sans await jusqu’à queue ; la copie préparée reste conservée.
+  const raced = findReusableJob(cacheKey, configuration);
+  if (raced) return reuseMeetingTranscription(raced, meetingInfo);
   queueTranscription({ jobId, sourcePath, originalName: source.name, size: source.size, mode, context,
     participants, meeting, meetingId: meeting.id, audioHash, cacheKey, configuration });
   return { statusCode: 202, body: { status: "accepted", jobId, mode, cached: false, alreadyRunning: false } };
@@ -1315,6 +1345,7 @@ app.post("/api/transcription", upload.single("audio"), async (req, res) => {
     const cacheKey = transcriptionCacheKey({ audioHash, mode, participants, context, meetingId, configuration });
     const reusableJob = findReusableJob(cacheKey, configuration);
     if (reusableJob) {
+      if (mode === "local" && meeting?.id) selectMeetingJob(meeting.id, reusableJob.jobId);
       fs.unlinkSync(req.file.path);
       return res.status(200).json({
         status: reusableJob.state === "done" ? "cached" : "already-running",

@@ -1,31 +1,32 @@
-# Équipe locale et préparation des participants
+# Équipe locale et participants d’une réunion
 
-Dans Escales, ouvrir **Gérer l’équipe locale**. Une ligne correspond à un membre :
-`Nom | Fonction facultative`. Enregistrer la liste, puis cocher les personnes
-prévues. Les membres de l'équipe sont proposés aux nouvelles réunions.
-Le champ Participants reste modifiable ; un champ distinct reçoit les invités
-ajoutés avant le démarrage. Les noms sont dédoublonnés avant l'export de l'escale.
+Le bloc Participants est décrit dans [le parcours réunion](PARCOURS_REUNION.md).
+L’annuaire local et la présence à une réunion sont distincts : enregistrer ou
+recharger l’équipe ne sélectionne personne automatiquement.
 
-Le bouton Kiwika prépare une liste de départ issue du [site public](https://www.kiwika.com/),
-consulté le 29 novembre 2026 : six associés, pas toute l'équipe. Il complète le
-texte en cours sans retirer les lignes déjà présentes ; il faut ensuite enregistrer.
-Aucune requête réseau vers Kiwika ni aucun téléchargement de photo n'est effectué
-par ce bouton. Les recettes utilisent exclusivement des membres et voix fictifs.
+Dans Équipe, choisir un nom dans Ajouter un intervenant ou utiliser Ajouter toute
+l’équipe. Dans Invités, saisir un nom puis appuyer sur Entrée ou Ajouter.
+Les étiquettes se retirent avec leur croix. Les invités restent propres à la
+réunion, sans modifier l’annuaire. Une saisie invitée encore en cours est aussi
+prise en compte au démarrage pour ne pas perdre un nom.
 
-La liste est dans `VOGUE-MERRY-DONNEES/equipage.json`, hors du dépôt, et fait
-partie de la mémoire à sauvegarder. Avec Docker, elle est dans le volume de
-données existant. Elle contient noms et fonctions, pas de clé de service.
-Les réunions déjà exportées gardent leur propre liste de participants ; modifier
-l'équipe ne réécrit ni leurs métadonnées ni leurs audios.
+Gérer l’équipe locale conserve une ligne par membre : Nom | Fonction facultative.
+La sauvegarde exige la révision chargée ; un conflit d’onglets est refusé et le
+brouillon reste affiché. Recharger l’équipe enregistrée remplace ce brouillon.
+Cette cohérence suppose une seule façade principale par mémoire locale.
 
-Chaque sauvegarde demande la révision chargée. Si un autre onglet a changé
-l'équipe, le serveur refuse l'ancienne révision au lieu d'écraser la nouvelle
-liste. Le texte en cours reste affiché. Le bouton Recharger reprend la version
-enregistrée ; il remplace le texte du formulaire. Cette cohérence suppose une
-seule façade 8010 par mémoire locale, comme l'installation proposée.
-Un fichier corrompu ou lié n'est jamais assimilé à une équipe vide.
+Utiliser l’équipe publique Kiwika enregistre explicitement une liste de départ
+issue du [site public](https://www.kiwika.com/), consulté le 29 novembre 2026 :
+six associés, pas toute l’équipe. Le bouton fusionne un éventuel brouillon
+existant. Aucune requête vers Kiwika ni photo n’est téléchargée par l’application.
+Les recettes utilisent des membres fictifs et ne cliquent pas ce préréglage réel.
 
-Pendant l'enregistrement, les participants de l'escale sont figés. Les invités
-arrivés après le démarrage et la correction explicite d'une voix absente de cette
-liste restent un travail distinct : ne pas attribuer automatiquement une voix
-par ordre d'apparition ou simple présence dans l'équipe.
+Le fichier VOGUE-MERRY-DONNEES/equipage.json est hors du dépôt et compris dans la
+mémoire à sauvegarder. Docker le conserve dans le volume de données existant.
+Un fichier corrompu ou lié n’est jamais assimilé à une équipe vide. Modifier
+l’annuaire ne réécrit ni les participants ni les audios des anciennes escales.
+
+Pendant l’enregistrement, les participants de cette escale restent figés.
+L’arrivée d’une personne après le démarrage et la confirmation d’une nouvelle
+voix absente de la liste restent un travail distinct. Une voix n’est jamais
+attribuée par simple présence dans l’équipe ou ordre d’apparition.

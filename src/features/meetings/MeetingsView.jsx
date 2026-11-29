@@ -39,6 +39,11 @@ function MeetingJournalCard({ meeting, onChanged, autoStart = false }) {
 
   async function workflowFinished() {
     setTranscriptionReady(true);
+    if (report !== null && reportType !== "valide" && draftReport !== report) {
+      setNotice("La nouvelle transcription est affichée ci-dessus. Vos corrections du journal sont conservées.");
+      onChanged?.();
+      return;
+    }
     if (report !== null && reportType !== "valide") {
       setBusy(true);
       try {

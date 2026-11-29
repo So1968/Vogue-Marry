@@ -36,8 +36,8 @@ export default function MeetingWorkflow({ meeting, autoStart = false, onComplete
       if (controller.signal.aborted) return;
       if (!state?.jobId || typeof state.state !== "string") throw new Error("L’état de la transcription n’a pas pu être vérifié.");
       setJob(state);
-      setChecking(false);
       if (state.state === "done") {
+        setChecking(true);
         const data = await localApi("/api/transcription/" + encodeURIComponent(state.jobId) + "/result", options);
         if (controller.signal.aborted) return;
         if (data.meeting?.id !== meetingId || !Array.isArray(data.segments)) throw new Error("Le résultat ne correspond pas à cette escale.");
@@ -48,11 +48,13 @@ export default function MeetingWorkflow({ meeting, autoStart = false, onComplete
           setError("");
           if (completed.current !== state.jobId) {
             completed.current = state.jobId;
-            callback.current?.(data);
+            await callback.current?.(data);
           }
         }
+        if (!controller.signal.aborted) setChecking(false);
         return;
       }
+      setChecking(false);
       if (["error", "interrupted"].includes(state.state)) {
         setError(state.message || "La transcription a été interrompue. L’audio est conservé.");
         return;

@@ -1201,7 +1201,7 @@ async function startMeetingTranscription(meetingInfo) {
   const dir = jobDir(jobId);
   fs.mkdirSync(dir, { recursive: true });
   const sourcePath = memoryPath(dir, source.name);
-  fs.copyFileSync(source.path, sourcePath, fs.constants.COPYFILE_EXCL);
+  await fs.promises.copyFile(source.path, sourcePath, fs.constants.COPYFILE_EXCL);
   const copiedHash = await fileSha256(sourcePath);
   verifyMeetingSource(source);
   if (copiedHash !== audioHash) throw new MeetingAudioError("La copie audio n’a pas pu être vérifiée. L’original est conservé.");

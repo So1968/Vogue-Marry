@@ -231,6 +231,13 @@ try {
   const crewRegion = page.getByRole("region", { name: "Équipe et invités", exact: true });
   await crewRegion.getByRole("button", { name: "Utiliser l’équipe publique Kiwika", exact: true }).waitFor();
   assert.equal(crew.members.length, 0, "Le premier lancement doit être testé sans annuaire préinjecté.");
+  await crewRegion.getByRole("tab", { name: "Invités", exact: true }).click();
+  const guestWithoutTeam = crewRegion.getByLabel("Nom de l’invité", { exact: true });
+  await guestWithoutTeam.fill("Invité fictif sans annuaire"); await guestWithoutTeam.press("Enter");
+  await crewRegion.getByRole("button", { name: "Retirer Invité fictif sans annuaire", exact: true }).waitFor();
+  assert.equal(crew.members.length, 0, "Inviter une personne doit fonctionner sans équipe enregistrée.");
+  await crewRegion.getByRole("button", { name: "Retirer Invité fictif sans annuaire", exact: true }).click();
+  await crewRegion.getByRole("tab", { name: "Équipe", exact: true }).click();
   await crewRegion.getByText("Gérer l’équipe locale", { exact: true }).click();
   await crewRegion.getByLabel("Liste de l’équipe").fill("Membre fictif Alpha | Fonction fictive\nMembre fictif Beta");
   await crewRegion.getByRole("button", { name: "Enregistrer l’équipe", exact: true }).click();
@@ -315,7 +322,7 @@ try {
   assert.equal(validations, 0); assert.equal(oldUploads, 0);
   assert.deepEqual(unexpected, []); assert.deepEqual(external, []); assert.deepEqual(pageErrors, []);
   console.log("RESULTAT_REUNION_PARCOURS " + JSON.stringify({
-    emptyRegistryCovered: true, teamSelectable: true, participantsRemovable: true, guestEnterAndButton: true,
+    emptyRegistryCovered: true, guestsWithoutRegistry: true, teamSelectable: true, participantsRemovable: true, guestEnterAndButton: true,
     guestsNotSavedToRegistry: true, guestDraftRetained: true, automaticTitle: true, firefoxCapture: true,
     retainedBeforeFinalAck: true, startAfterAudioAck: true, localModeOnly: true, progressVisible: true,
     resumedAfterReload: true, documentVisibleInChosenProject: true, retryUsesSameJob: true, noAutomaticValidation: true,

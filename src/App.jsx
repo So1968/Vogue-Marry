@@ -12,6 +12,8 @@ import VigieView from "./features/vigie/VigieView.jsx";
 import PontView from "./features/pont/PontView.jsx";
 import { Sidebar, StageHeader } from "./features/navigation/NavigationShell.jsx";
 import IslandProjectView from "./features/projects/IslandProjectView.jsx";
+import WorkspaceHelp from "./features/navigation/WorkspaceHelp.jsx";
+import "./workspace-layout.css";
 
 const APP_CSS = `
 :root { font-family: Georgia, "Times New Roman", serif; color: #13202a; background: #120b07; }
@@ -501,6 +503,9 @@ function GenericView({ active, meetings, projects, loading, error, onSaved }) {
 
 export default function App() {
   const [active, setActive] = useState("pont");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { const saved = browserStorage()?.getItem("vogue-marry-menu-collapsed"); return saved === null || saved === undefined ? window.matchMedia("(max-width: 820px)").matches : saved === "1"; } catch { return false; } });
+  const [projectSection, setProjectSection] = useState("carte");
+  useEffect(() => { try { browserStorage()?.setItem("vogue-marry-menu-collapsed", sidebarCollapsed ? "1" : "0"); } catch { /* Préférence facultative en navigation privée. */ } }, [sidebarCollapsed]);
   const [selectedProject, setSelectedProject] = useState(null);
   const [lastPosition, setLastPosition] = useState(() => readLastPosition(browserStorage()));
   const [knowledgeProject, setKnowledgeProject] = useState("");
@@ -541,45 +546,48 @@ export default function App() {
     setLastPosition({ slug, section });
   }, []);
 
-  const openProject = useCallback((project) => {
+  const openProject = useCallback((project, resume = false) => {
+    setActive("iles");
+    setProjectSection(resume && lastPosition?.slug === project.slug ? lastPosition.section : "carte");
     const index = projects.findIndex((item) => item.slug === project.slug);
     setSelectedProject(makeProjectViewModel(project, meetings, Math.max(0, index)));
-  }, [meetings, projects]);
+  }, [meetings, projects, lastPosition]);
 
-  const handleSectionChange = (id) => {
+  const handleSectionChange = useCallback((id) => {
     setSelectedProject(null);
     setKnowledgeProject("");
     setActive(id);
-  };
+  }, []);
 
   const centralView = useMemo(() => {
-    if (selectedProject) return <IslandProjectView key={selectedProject.slug} project={selectedProject} initialSection={lastPosition?.slug === selectedProject.slug ? lastPosition.section : "carte"} onPositionChange={onPositionChange} onOpenManoeuvres={(slug) => { setKnowledgeProject(slug); setSelectedProject(null); setActive("manoeuvres"); }} onBack={() => setSelectedProject(null)} />;
-    if (active === "pont") return <PontView projects={projectViewModels} meetings={meetings} onOpenProject={openProject} />;
+    if (active === "reglages" || active === "aide") return <WorkspaceHelp kind={active} sidebarCollapsed={sidebarCollapsed} onMenuChange={setSidebarCollapsed} onNavigate={handleSectionChange} />;
+    if (selectedProject) return <IslandProjectView key={selectedProject.slug} project={selectedProject} initialSection={projectSection} onPositionChange={onPositionChange} onOpenManoeuvres={(slug) => { setKnowledgeProject(slug); setSelectedProject(null); setActive("manoeuvres"); }} onOpenDocuments={(slug) => { setKnowledgeProject(slug); setSelectedProject(null); setActive("coffre"); }} onBack={() => { setSelectedProject(null); setActive("iles"); }} />;
+    if (active === "pont") return <PontView projects={projectViewModels} meetings={meetings} onOpenProject={openProject} onCreateProject={() => setActive("iles")} />;
     if (active === "vigie") return <VigieView projects={projectViewModels} onOpenProject={openProject} />;
     if (active === "longuevue") return <SearchView projects={projects} onOpenProject={openProject} />;
+    if (active === "coffre" && knowledgeProject) return <DocumentsView key={knowledgeProject} projects={projects} initialProjectFilter={knowledgeProject} />;
     if (active === "manoeuvres" && knowledgeProject) return <KnowledgeView key={knowledgeProject} kind="action" projects={projects} initialProjectFilter={knowledgeProject} />;
     if (active === "iles") return <IslandsView projects={projects} meetings={meetings} loading={loadingData} error={dataError} onOpenProject={openProject} onSaved={refreshData} />;
     return <GenericView active={active} meetings={meetings} projects={projects} loading={loadingData} error={dataError} onSaved={refreshData} />;
-  }, [active, dataError, loadingData, meetings, openProject, projectViewModels, projects, refreshData, selectedProject, lastPosition, onPositionChange, knowledgeProject]);
+  }, [active, dataError, loadingData, meetings, openProject, projectViewModels, projects, refreshData, selectedProject, lastPosition, onPositionChange, knowledgeProject, projectSection, sidebarCollapsed, handleSectionChange]);
 
   const showShipLog = active === "pont" && !selectedProject;
 
   return (
     <>
       <style>{APP_CSS}</style>
-      <main className={`vogue-shell${showShipLog ? "" : " no-log"}`}>
-        <Sidebar
+      <main className={`vogue-shell workflow-layout no-log${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+        {!sidebarCollapsed ? <Sidebar
           active={active}
           onChange={handleSectionChange}
           projectCount={projects.length}
           meetingCount={meetings.length}
           journalCount={meetings.filter((meeting) => meeting.hasReport).length}
-        />
+        /> : null}
         <section className="main-stage">
-          <StageHeader active={active} project={selectedProject} />
-          <div className="stage-content">{dataError ? <div className="memory-error" role="alert"><strong>Mémoire locale indisponible</strong><p>{dataError}</p><button type="button" onClick={refreshData} disabled={loadingData}>{loadingData ? "Nouvel essai…" : "Réessayer la connexion"}</button></div> : null}{!selectedProject && active === "pont" && lastPosition && projectViewModels.some((p) => p.slug === lastPosition.slug) ? <div className="resume-banner"><span>Dernière escale : {projectViewModels.find((p) => p.slug === lastPosition.slug)?.name}</span><button type="button" onClick={() => openProject(projectViewModels.find((p) => p.slug === lastPosition.slug))}>Reprendre où j’en étais →</button></div> : null}{centralView}</div>
+          <StageHeader active={active} project={selectedProject} sidebarCollapsed={sidebarCollapsed} onToggleSidebar={() => setSidebarCollapsed((value) => !value)} onChange={handleSectionChange} />
+          <div className="stage-content">{dataError ? <div className="memory-error" role="alert"><strong>Mémoire locale indisponible</strong><p>{dataError}</p><button type="button" onClick={refreshData} disabled={loadingData}>{loadingData ? "Nouvel essai…" : "Réessayer la connexion"}</button></div> : null}{!selectedProject && active === "pont" && lastPosition && projectViewModels.some((p) => p.slug === lastPosition.slug) ? <div className="resume-banner"><span>Dernière escale : {projectViewModels.find((p) => p.slug === lastPosition.slug)?.name}</span><button type="button" onClick={() => openProject(projectViewModels.find((p) => p.slug === lastPosition.slug), true)}>Reprendre où j’en étais →</button></div> : null}{centralView}{showShipLog ? <details className="log-pose-details"><summary>Log Pose · Consulter la reprise du cap</summary><LogPoseView onOpen={() => setActive("manoeuvres")} /></details> : null}</div>
         </section>
-        {showShipLog ? <LogPoseView onOpen={() => setActive("manoeuvres")} /> : null}
       </main>
     </>
   );

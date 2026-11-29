@@ -1,161 +1,83 @@
 import { useEffect, useState } from "react";
-import { loadKnowledge } from "../../lib/local-api.js";
+import { MapPin } from "lucide-react";
+import { loadKnowledge, loadLogPose } from "../../lib/local-api.js";
 import LogPoseView from "../log-pose/LogPoseView.jsx";
 
-export default function IslandProjectView({ project, onBack, initialSection = "carte", onPositionChange, onOpenManoeuvres }) {
-  const [section, setSection] = useState(initialSection);
-  useEffect(() => { onPositionChange(project.slug, section); }, [onPositionChange, project.slug, section]);
-  const [projectActions, setProjectActions] = useState([]);
-  const [actionsLoading, setActionsLoading] = useState(true);
-  const [actionsError, setActionsError] = useState("");
+export default function IslandProjectView({ project, onBack, initialSection = "carte", onPositionChange, onOpenManoeuvres, onOpenDocuments }) {
+  const allowed = ["carte", "position", "cap", "reprise", "journal", "manoeuvres", "arsenal"];
+  const [section, setSection] = useState(allowed.includes(initialSection) ? initialSection : "carte");
+  const [actions, setActions] = useState([]);
+  const [logPose, setLogPose] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => { onPositionChange?.(project.slug, section); }, [onPositionChange, project.slug, section]);
   useEffect(() => {
     let active = true;
-    loadKnowledge("action", project.slug)
-      .then(({ items }) => {
-        if (active) {
-          setProjectActions(items);
-          setActionsError("");
-        }
-      })
-      .catch((error) => {
-        if (active) setActionsError(error.message || "Impossible de charger les manœuvres.");
-      })
-      .finally(() => { if (active) setActionsLoading(false); });
+    Promise.all([loadKnowledge("action", project.slug), loadLogPose(project.slug)])
+      .then(([knowledge, memory]) => { if (active) { setActions(knowledge.items); setLogPose(memory); } })
+      .catch((problem) => { if (active) setError(problem.message || "La reprise de contexte est indisponible."); })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [project.slug]);
-  const latestMeeting = project.meetings?.[0] || null;
-  const openMeetings = (project.meetings || []).filter((meeting) => meeting.status !== "Validé");
+  const latest = project.meetings?.[0];
+  const decision = logPose?.lastDecision;
   const sections = {
-    cap: {
-      label: "Cap",
-      subtitle: "Ce que les données connues permettent de reprendre maintenant",
-      items: [
-        ["État actuel", project.status],
-        ["Dernière escale", latestMeeting?.title || "Aucune escale enregistrée"],
-        ["Date", latestMeeting?.date || "À confirmer"],
-        ["Prochaine reprise", project.next]
-      ]
-    },
-    journal: {
-      label: "Journal de bord",
-      subtitle: "Les escales déjà enregistrées sur cette île",
-      items: project.meetings?.length
-        ? project.meetings.map((meeting) => [meeting.title, `${meeting.date || "Date à confirmer"} · ${meeting.status}`])
-        : [["Aucune escale", "Le journal sera alimenté dès qu’une réunion sera exportée."]]
-    },
-    manoeuvres: {
-      label: "Manœuvres",
-      subtitle: "Actions du projet issues des journaux, avec leur état de validation",
-      items: actionsError
-        ? [["Erreur de chargement", actionsError]]
-        : actionsLoading
-          ? [["Chargement", "Lecture des actions du projet…"]]
-          : projectActions.length
-            ? projectActions.map((action) => [
-                action.action || "Action à préciser",
-                `${action.reviewStatus === "à valider" ? "À valider" : action.statut || "Validée"} · ${action.responsable || "Responsable à préciser"} · ${action.echeance || "Sans échéance"}`
-              ])
-            : [["Aucune action enregistrée", "Les actions apparaîtront après validation des journaux de bord."]]
-    },
-    arsenal: {
-      label: "Arsenal",
-      subtitle: "Les traces actuellement rattachées au projet",
-      items: [
-        ["Escales", `${project.meetings?.length || 0} escale${project.meetings?.length > 1 ? "s" : ""}`],
-        ["Audios", `${project.meetings?.filter((meeting) => meeting.hasAudio).length || 0} fichier${project.meetings?.filter((meeting) => meeting.hasAudio).length > 1 ? "s" : ""}`],
-        ["Journaux", `${project.meetings?.filter((meeting) => meeting.hasReport).length || 0} journal${project.meetings?.filter((meeting) => meeting.hasReport).length > 1 ? "x" : ""}`],
-        ["Source", "Mémoire locale Vogue Marry"]
-      ]
-    }
+    position: { label: "Dernière position", subtitle: "Le contexte connu du projet", items: [
+      ["État", logPose?.position || project.status],
+      ["À retenir", logPose?.whatToRemember || project.description || project.detail],
+      ["Dernière escale", latest?.title || "Aucune escale enregistrée"],
+    ] },
+    cap: { label: "Cap validé", subtitle: "Une décision confirmée, distincte du compte rendu et des tâches", items: [
+      ["Décision", decision?.decision || "Aucune décision validée pour cette île"],
+      ["Date", decision?.date || "À confirmer"],
+      ["Reprise", logPose?.nextDirection || project.next],
+    ] },
+    reprise: { label: "Reprendre ici", subtitle: "Le prochain pas pour poursuivre le fil", items: [
+      ["Prochaine direction", logPose?.nextDirection || project.next],
+      ["Questions ouvertes", logPose?.openQuestions?.join(" · ") || "Aucune question ouverte enregistrée"],
+      ["Documents à retrouver", logPose?.documentsToFind?.join(" · ") || "Aucun document à retrouver enregistré"],
+    ] },
+    journal: { label: "Journal de bord", subtitle: "Le récit des réunions et leur contexte, à relire avant validation", items:
+      project.meetings?.length ? project.meetings.map((meeting) => [meeting.title, `${meeting.date || "Date à confirmer"} · ${meeting.status}`])
+        : [["Aucune escale", "Préparer une première réunion pour commencer le journal."]] },
+    manoeuvres: { label: "Manœuvres", subtitle: "Les tâches à réaliser, leur responsable et leur avancement", items:
+      actions.length ? actions.map((action) => [action.action || "Action à préciser", `${action.reviewStatus === "à valider" ? "À valider" : action.statut || "Validée"} · ${action.responsable || "Responsable à préciser"} · ${action.echeance || "Sans échéance"}`])
+        : [["Aucune action enregistrée", "Relire les journaux puis confirmer séparément les actions à suivre."]] },
+    arsenal: { label: "Coffre et sources", subtitle: "Les traces conservées pour ce projet", items: [
+      ["Escales", String(project.meetings?.length || 0)],
+      ["Audios", String(project.meetings?.filter((meeting) => meeting.hasAudio).length || 0)],
+      ["Journaux", String(project.meetings?.filter((meeting) => meeting.hasReport).length || 0)],
+    ] },
   };
-  const currentSection = sections[section];
-  const returnToMap = () => setSection("carte");
-
-  return (
-    <section className="project-world-view">
-      <div className="project-world-top">
-        {section === "carte" ? (
-          <button type="button" className="back-to-islands" onClick={onBack}>← Mes îles</button>
-        ) : (
-          <button type="button" className="back-to-islands" onClick={returnToMap}>← Carte de l’île</button>
-        )}
-        <span className="world-kicker">{section === "carte" ? "La carte est le menu du projet" : `${project.island} · ${currentSection.label}`}</span>
-      </div>
-
-      {section === "manoeuvres" ? <button type="button" className="back-to-islands" onClick={() => onOpenManoeuvres(project.slug)}>Gérer et valider les manœuvres →</button> : null}
-      {section === "carte" ? (
-        <div className="project-island-home">
-          <LogPoseView key={project.slug} projectSlug={project.slug} onNavigate={setSection} />
-          <section className="mind-map-shell" aria-label="Carte mentale du projet">
-          <div className="mind-map-heading">
-            <small>{project.island}</small>
-            <h3>Carte mentale</h3>
-            <span>Choisir une branche pour entrer dans l’espace correspondant.</span>
-          </div>
-          <div className="mind-map">
-            <button type="button" className="mind-branch mind-branch-cap" onClick={() => setSection("cap")}>
-              <strong>Cap</strong><span>Où va le projet ?</span>
-            </button>
-            <span className="mind-link north" aria-hidden="true" />
-
-            <button type="button" className="mind-branch mind-branch-journal" onClick={() => setSection("journal")}>
-              <strong>Journal</strong><span>Ce qui s’est passé</span>
-            </button>
-            <span className="mind-link west" aria-hidden="true" />
-
-            <article className="mind-center">
-              <small>Projet · {project.status}</small>
-              <strong>{project.name}</strong>
-              <p>{project.detail}</p>
-              <div className="mind-center-meta">
-                <span>{project.meetings?.length || 0} escale{project.meetings?.length > 1 ? "s" : ""}</span>
-                <span>{openMeetings.length} ouverte{openMeetings.length > 1 ? "s" : ""}</span>
-                <span>{latestMeeting?.date || "Aucune date"}</span>
-              </div>
-            </article>
-
-            <span className="mind-link east" aria-hidden="true" />
-            <button type="button" className="mind-branch mind-branch-manoeuvres" onClick={() => setSection("manoeuvres")}>
-              <strong>Manœuvres</strong><span>Ce qu’on fait maintenant</span>
-            </button>
-
-            <span className="mind-link south" aria-hidden="true" />
-            <button type="button" className="mind-branch mind-branch-arsenal" onClick={() => setSection("arsenal")}>
-              <strong>Arsenal</strong><span>Ce qu’on a pour agir</span>
-            </button>
-
-            <div className="mind-resume" aria-label="Point de reprise du projet">
-              <div>
-                <small>Position actuelle</small>
-                <strong>{project.status}</strong>
-              </div>
-              <div>
-                <small>Reprendre ici</small>
-                <strong>{project.next}</strong>
-                <span>{project.detail}</span>
-              </div>
-            </div>
-          </div>
-          </section>
+  const branches = [
+    ["position", "Dernière position", logPose?.position || project.status],
+    ["cap", "Cap validé", decision?.decision || "Aucune décision validée"],
+    ["reprise", "Reprendre ici", logPose?.nextDirection || project.next],
+    ["journal", "Journal", `${project.meetings?.length || 0} escale(s) · contexte et comptes rendus`],
+    ["manoeuvres", "Manœuvres", `${actions.length} action(s) · tâches et suivi`],
+    ["arsenal", "Coffre", "Documents et sources du projet"],
+  ];
+  const current = sections[section];
+  return <section className="project-world-view">
+    <div className="project-world-top">
+      <button type="button" className="back-to-islands" onClick={section === "carte" ? onBack : () => setSection("carte")}>{section === "carte" ? "← Mes îles" : "← Carte de l’île"}</button>
+      <span className="world-kicker">{section === "carte" ? "Un projet, ses repères, puis le prochain pas" : current.label}</span>
+    </div>
+    {error ? <p className="data-state error" role="alert">{error}</p> : null}
+    {loading ? <p className="data-state" role="status">Lecture de la mémoire du projet…</p> : null}
+    {section === "carte" ? <>
+      <section className="island-mindmap" aria-label="Carte mentale du projet">
+        <header><h3>Carte de l’île</h3><p>Choisissez une branche pour entrer dans le projet.</p></header>
+        <div className="island-mindmap-grid">
+          <article className="island-mindmap-center"><MapPin size={30} aria-hidden="true" /><small>Île · Mémoire projet</small><h3>{project.name}</h3><p>{project.description || project.detail}</p></article>
+          {branches.map(([id, label, text], index) => <button type="button" key={id} className={`island-mindmap-branch branch-${index}`} onClick={() => id === "arsenal" && onOpenDocuments ? onOpenDocuments(project.slug) : setSection(id)}><strong>{label}</strong><span>{text}</span></button>)}
         </div>
-      ) : (
-        <article className="world-section">
-          <div className="world-section-header">
-            <small>{project.island}</small>
-            <h3>{currentSection.label}</h3>
-            <span>{currentSection.subtitle}</span>
-          </div>
-          <div className="world-items">
-            {currentSection.items.map(([title, text]) => (
-              <div className="world-item" key={title}>
-                <strong>{title}</strong>
-                <span>{text}</span>
-              </div>
-            ))}
-          </div>
-        </article>
-      )}
-    </section>
-  );
+      </section>
+      <details className="log-pose-details"><summary>Log Pose · Déplier la mémoire de l’île</summary><LogPoseView projectSlug={project.slug} onNavigate={setSection} /></details>
+    </> : <article className="world-section">
+      <div className="world-section-header"><h3>{current.label}</h3><p>{current.subtitle}</p></div>
+      {section === "manoeuvres" ? <button type="button" className="project-open-button" onClick={() => onOpenManoeuvres(project.slug)}>Gérer et valider les manœuvres →</button> : null}
+      <div className="world-items">{current.items.map(([title, text], index) => <div className="world-item" key={index}><strong>{title}</strong><span>{text}</span></div>)}</div>
+    </article>}
+  </section>;
 }
-

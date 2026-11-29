@@ -9,6 +9,7 @@ export default function ProjectsView({ projects, meetings, loading, error, onOpe
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState("");
   const [formNotice, setFormNotice] = useState("");
+  const [createdProject, setCreatedProject] = useState(null);
   const viewModels = useMemo(
     () => projects.map((project, index) => makeProjectViewModel(project, meetings, index)),
     [projects, meetings]
@@ -26,11 +27,12 @@ export default function ProjectsView({ projects, meetings, loading, error, onOpe
     setFormError("");
     setFormNotice("");
     try {
-      await createProject({ name, description: projectDescription.trim() });
+      const result = await createProject({ name, description: projectDescription.trim() });
+      setCreatedProject(result.project);
       await onSaved?.();
       setProjectName("");
       setProjectDescription("");
-      setFormNotice("Île créée dans la mémoire locale.");
+      setFormNotice(`Île « ${name} » créée dans la mémoire locale.`);
     } catch (requestError) {
       setFormError(requestError.message || "Impossible de créer cette île.");
     } finally {
@@ -43,8 +45,8 @@ export default function ProjectsView({ projects, meetings, loading, error, onOpe
       <div className="islands-toolbar">
         <p>Les Îles sont chargées depuis la mémoire locale de Vogue Marry.</p>
         <div className="view-switch" aria-label="Mode d’affichage des îles">
-          <button type="button" className={mode === "cards" ? "active" : ""} onClick={() => setMode("cards")}>Cartes</button>
-          <button type="button" className={mode === "list" ? "active" : ""} onClick={() => setMode("list")}>Liste</button>
+          <button type="button" className={mode === "cards" ? "active" : ""} aria-pressed={mode === "cards"} onClick={() => setMode("cards")}>Cartes</button>
+          <button type="button" className={mode === "list" ? "active" : ""} aria-pressed={mode === "list"} onClick={() => setMode("list")}>Liste</button>
         </div>
       </div>
 
@@ -74,8 +76,8 @@ export default function ProjectsView({ projects, meetings, loading, error, onOpe
           />
         </label>
         <button type="submit" disabled={creating}>{creating ? "Création…" : "Créer l’île"}</button>
-        {formError ? <p className="form-message error">{formError}</p> : null}
-        {formNotice ? <p className="form-message">{formNotice}</p> : null}
+        {formError ? <p className="form-message error" role="alert">{formError}</p> : null}
+        {formNotice ? <div className="form-message" role="status"><p>{formNotice}</p>{createdProject ? <button type="button" onClick={() => onOpenProject(createdProject)}>Ouvrir l’île créée</button> : null}</div> : null}
       </form>
 
       {loading ? <p className="data-state">Lecture des projets locaux…</p> : null}

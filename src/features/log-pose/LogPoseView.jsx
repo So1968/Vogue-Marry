@@ -48,7 +48,7 @@ export default function LogPoseView({ projectSlug = "", onOpen, onNavigate }) {
     <aside className="log-pose" aria-label={projectSlug ? "Log Pose du projet" : "Log Pose général"}>
       <h2>{projectSlug ? "Log Pose de l’île" : "Log Pose du Pont"}</h2>
       <div className="log-ornament" />
-      <div className="log-compass"><Compass size={82} /></div>
+      <Compass className="log-pose-icon" size={26} aria-hidden="true" />
       {loading ? <p className="log-state">Lecture de la reprise de contexte…</p> : null}
       {error ? <p className="log-state error">{error}</p> : null}
       {!loading && !error && logPose ? (

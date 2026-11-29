@@ -12,6 +12,8 @@ const baseline = path.resolve(process.argv[2]);
 const output = path.join(candidate, "work/navigation-ui");
 fs.mkdirSync(output, { recursive: true });
 const errors = [];
+const documents = [];
+const externalRequests = [];
 const projects = [{ slug: "projet-fictif-alpha", name: "Projet fictif Alpha", description: "Contexte exclusivement fictif", createdAt: "2026-01-01T00:00:00Z" }];
 let child;
 async function serve(root) {
@@ -42,6 +44,7 @@ async function shot(page, name) {
 }
 async function prepare(browser) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  await context.route("https://example.invalid/**", (route) => { externalRequests.push(route.request().url()); return route.abort(); });
   await context.route("http://127.0.0.1:8010/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -58,8 +61,11 @@ async function prepare(browser) {
     else if (pathname.startsWith("/api/log-pose")) body = { logPose: { position: "Contexte fictif", whatToRemember: "Préserver les sources", nextDirection: "Préparer une escale", priorityActions: [], priorityNeeds: [], openQuestions: [], documentsToFind: [], pendingReview: { total: 0 } } };
     else if (pathname === "/api/health") body = { status: "ok", service: "vogue-marry-local-backend" };
     else if (pathname === "/api/transcription/health") body = { status: "ok", service: "vogue-marry-transcription", localEngineReady: true, highPrecisionReady: false };
-    else if (pathname === "/api/documents") body = { documents: [], pendingCount: 0 };
-    else if (pathname === "/api/search") body = { results: [] };
+    else if (pathname === "/api/documents") body = { documents, pendingCount: documents.filter((item) => item.reviewStatus === "à valider").length };
+    else if (pathname === "/api/water-seven/deposit") { documents.push({ id: "document-fictif", fileName: "note_fictive.txt", source: "Water Seven", category: "Note", size: "12 o", reviewStatus: "à valider", relativePath: "entree-fictive/note.txt" }); body = { ok: true }; status = 201; }
+    else if (pathname === "/api/documents/validate") { const value = request.postDataJSON(); Object.assign(documents[0], { reviewStatus: "validé", projectSlug: value.projectSlug, projectName: "Projet fictif Alpha" }); body = { ok: true }; }
+    else if (pathname === "/api/search") body = { results: projects.map((item) => ({ projectSlug: item.slug, relativePath: "journal_de_bord_exporte.md", fileName: "journal_de_bord_exporte.md", snippet: "Compte rendu fictif" })) };
+    else if (pathname === "/api/search/read") body = { relativePath: "journal_de_bord_exporte.md", fileName: "journal_de_bord_exporte.md", content: "# Compte rendu fictif " + url.searchParams.get("projectSlug") + "\\n\\n- Une action fictive\\n- Une question\\n\\n![Image distante](https://example.invalid/pixel)\\n<img src='https://example.invalid/private-pixel'>\\n<script>texte fictif</script>" };
     else if (pathname === "/api/transcription/escales") body = { escales: [] };
     await route.fulfill({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:5173", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" }, body: JSON.stringify(body) });
   });
@@ -146,8 +152,29 @@ try {
       assert.equal(first.x < second.right && first.right > second.x && first.y < second.bottom && first.bottom > second.y, false, "Chevauchement à " + width);
     }
   }
+  await selector.selectOption("coffre");
+  await page.getByLabel("Filtrer par île", { exact: true }).selectOption("projet-fictif-alpha");
+  await page.locator('input[type="file"]').setInputFiles({ name: "note_fictive.txt", mimeType: "text/plain", buffer: Buffer.from("Note fictive") });
+  await page.getByRole("status").filter({ hasText: "À classer" }).waitFor();
+  const pending = page.getByRole("region", { name: "Documents à classer", exact: true });
+  assert.equal(await pending.locator(".document-card").count(), 1);
+  await pending.getByRole("button", { name: "Valider le classement", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "maintenant rangé" }).waitFor();
+  assert.equal(await pending.locator(".document-card").count(), 0);
+  assert.equal(await page.getByRole("region", { name: "Documents classés dans le Coffre", exact: true }).locator(".document-card").count(), 1);
+  await selector.selectOption("longuevue");
+  await page.getByLabel("Mot ou expression").fill("fictif");
+  await page.getByRole("button", { name: "Chercher", exact: true }).click();
+  await page.locator(".search-result").nth(1).waitFor();
+  await page.locator(".search-result").nth(0).getByRole("button", { name: "Lire le document", exact: true }).click();
+  await page.locator(".readable-source").getByRole("heading", { name: /projet-fictif-alpha/ }).waitFor();
+  await page.locator(".search-result").nth(1).getByRole("button", { name: "Lire le document", exact: true }).click();
+  await page.locator(".readable-source").getByRole("heading", { name: /projet-fictif-beta/ }).waitFor();
+  assert.equal(await page.locator(".readable-source").count(), 1);
+  assert.equal(await page.locator(".readable-source img, .readable-source iframe, .readable-source script").count(), 0);
+  assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
-  console.log("RESULTAT_NAVIGATION " + JSON.stringify({ sidebarPersistent: true, needsAccessible: true, toolsWork: true, dailyNavigation: true, projectCreation: true, mindmap: true, viewports: [1366,1920,390], pageErrors: 0, fixtureOnly: true }));
+  console.log("RESULTAT_NAVIGATION " + JSON.stringify({ sidebarPersistent: true, needsAccessible: true, toolsWork: true, dailyNavigation: true, projectCreation: true, mindmap: true, pendingDocumentsVisible: true, humanClassification: true, readableMarkdown: true, noExternalImages: true, sourceProjectScoped: true, viewports: [1366,1920,390], pageErrors: 0, fixtureOnly: true }));
   await after.context.close();
 } catch (error) {
   if (currentPage && !currentPage.isClosed()) await shot(currentPage, "echec");

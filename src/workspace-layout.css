@@ -135,3 +135,20 @@
 .workflow-layout .priorities-board { color: #f2ddae; }
 .workflow-layout .priorities-heading > span, .workflow-layout .priority-details > summary { color: #e7d1a4; }
 .island-mindmap-center { align-self: stretch; }
+
+.workflow-layout .search-results { display: grid; grid-template-columns: minmax(0, 1fr); }
+.workflow-layout .search-result { min-width: 0; }
+.workflow-layout .search-source { padding: 20px; background: #fffaf0; color: #253c44; border: 1px solid #c6a567; border-radius: 8px; }
+.readable-source { font: .94rem/1.65 Georgia, serif; max-width: 80ch; margin: 0 auto; overflow-wrap: anywhere; }
+.readable-source p { margin: 0 0 12px; white-space: pre-wrap; }
+.readable-source .source-heading { margin: 22px 0 12px; font-size: 1.15rem; line-height: 1.4; }
+.readable-source .level-1 { font-size: 1.4rem; }
+.readable-source ul, .readable-source ol { padding-left: 24px; }
+.readable-source li + li { margin-top: 6px; }
+.readable-source pre { white-space: pre-wrap; padding: 12px; background: #efe8d5; }
+.source-table { overflow-x: auto; max-width: 100%; }
+.source-table table { width: 100%; border-collapse: collapse; }
+.source-table th, .source-table td { text-align: left; padding: 8px; border: 1px solid #c6b184; }
+.source-file-details { margin: 12px 0; font: .78rem/1.5 Arial, sans-serif; color: #6b5634; overflow-wrap: anywhere; }
+.source-file-details summary { cursor: pointer; }
+.workflow-layout .documents-view > section { padding: 18px 0; border-top: 1px solid #bd9a60; }

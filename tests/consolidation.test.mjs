@@ -81,7 +81,7 @@ test("les écrans principaux consomment la mémoire locale plutôt qu'une maquet
   assert.match(read("src/features/projects/ProjectsView.jsx"), /createProject/u);
   assert.match(read("src/features/meetings/MeetingsView.jsx"), /Enregistrer les corrections/u);
   assert.match(read("src/features/search/SearchView.jsx"), /Filtrer par île/u);
-  assert.match(read("src/features/search/SearchView.jsx"), /Lire la source/u);
+  assert.match(read("src/features/search/SearchView.jsx"), /Lire le document/u);
   assert.match(read("src/lib/local-api.js"), /readMemorySource/u);
 });
 

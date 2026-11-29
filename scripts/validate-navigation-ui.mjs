@@ -88,6 +88,11 @@ async function validateJournalWorkflow(browser) {
   const idOf = (item) => item.projectSlug + "/" + item.meetingDirName;
   const reports = new Map(entries.map((item) => [idOf(item), "# Journal fictif\n\nUne note fictive à relire."]));
   const saved = [], validated = [], oldJobs = [], transcriptionCalls = [];
+  let releaseValidation, validationStarted, releaseSave, saveStarted;
+  const validationGate = new Promise((resolve) => { releaseValidation = resolve; });
+  const validationRequest = new Promise((resolve) => { validationStarted = resolve; });
+  const saveGate = new Promise((resolve) => { releaseSave = resolve; });
+  const saveRequest = new Promise((resolve) => { saveStarted = resolve; });
   const audio = Buffer.alloc(3244);
   audio.write("RIFF"); audio.writeUInt32LE(audio.length - 8, 4); audio.write("WAVEfmt ", 8);
   audio.writeUInt32LE(16, 16); audio.writeUInt16LE(1, 20); audio.writeUInt16LE(1, 22);
@@ -140,9 +145,11 @@ async function validateJournalWorkflow(browser) {
       body = { content: reports.get(id), reportType: validated.includes(id) ? "valide" : "exporte" };
     } else if (pathname === "/api/meetings/save-report") {
       const data = request.postDataJSON(), id = idOf(data);
+      saveStarted(); await saveGate;
       reports.set(id, data.content); saved.push(id); body = { status: "ok" };
     } else if (pathname === "/api/meetings/validate") {
       const id = idOf(request.postDataJSON());
+      validationStarted(); await validationGate;
       validated.push(id); entries.find((item) => idOf(item) === id).hasValidatedReport = true;
       body = { status: "ok" };
     } else if (pathname === "/api/transcription/health") body = { status: "ok", service: "vogue-marry-transcription", localEngineReady: true, localModel: "modele_fictif", highPrecisionReady: false, pyannoteInstalled: false, localDiarizationReady: false, huggingFaceConfigured: false };
@@ -169,6 +176,10 @@ async function validateJournalWorkflow(browser) {
     await manual.getByLabel("Journal de bord modifiable").waitFor();
     assert.equal(await manual.getByRole("button", { name: "Valider le journal", exact: true }).isEnabled(), true);
     await manual.getByRole("button", { name: "Valider le journal", exact: true }).click();
+    await bounded(validationRequest, "validation différée du journal");
+    assert.equal(await manual.getByLabel("Journal de bord modifiable").isDisabled(), true);
+    assert.equal(await manual.getByRole("button", { name: "Valider le journal", exact: true }).isDisabled(), true);
+    releaseValidation();
     await manual.getByText("Journal validé dans la mémoire locale.", { exact: true }).waitFor();
     assert.deepEqual(validated, [idOf(entries[0])]);
 
@@ -178,6 +189,11 @@ async function validateJournalWorkflow(browser) {
     assert.equal(await linked.getByRole("link", { name: "Transcrire cette escale", exact: true }).count(), 0);
     await linked.getByText("Enregistrez les corrections avant de transcrire cette escale.", { exact: true }).waitFor();
     await linked.getByRole("button", { name: "Enregistrer les corrections", exact: true }).click();
+    await bounded(saveRequest, "sauvegarde différée du journal");
+    assert.equal(await linked.getByLabel("Journal de bord modifiable").isDisabled(), true);
+    assert.equal(await linked.getByRole("link", { name: "Transcrire cette escale", exact: true }).count(), 0);
+    assert.equal(await linked.getByRole("button", { name: "Valider le journal", exact: true }).isDisabled(), true);
+    releaseSave();
     await linked.getByText("Corrections enregistrées dans la version de travail.", { exact: true }).waitFor();
     assert.deepEqual(saved, [idOf(entries[1])]);
     const link = linked.getByRole("link", { name: "Transcrire cette escale", exact: true });
@@ -204,12 +220,12 @@ async function validateJournalWorkflow(browser) {
     assert.deepEqual(oldJobs, []);
     assert.deepEqual(transcriptionCalls, []);
     assert.deepEqual(errors, []);
-    console.log("RESULTAT_PARCOURS_JOURNAL " + JSON.stringify({ manualJournalValidatable: true, closedJournalCannotValidate: true, unsavedDraftPreserved: true, targetMeetingSelected: true, originalAudioPreloaded: true, oldJobNotPresented: true, manualAudioCancelsPreload: true, crewFictive: true, modelsTested: false, microphoneTested: false }));
+    console.log("RESULTAT_PARCOURS_JOURNAL " + JSON.stringify({ manualJournalValidatable: true, closedJournalCannotValidate: true, journalFrozenDuringWrites: true, unsavedDraftPreserved: true, targetMeetingSelected: true, originalAudioPreloaded: true, oldJobNotPresented: true, manualAudioCancelsPreload: true, crewFictive: true, modelsTested: false, microphoneTested: false }));
   } catch (error) {
     await shot(page, "echec-parcours-journal");
     throw error;
   } finally {
-    releaseSlow();
+    releaseSlow(); releaseValidation(); releaseSave();
     await context.close();
   }
 }

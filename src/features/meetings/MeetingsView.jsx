@@ -150,8 +150,10 @@ function MeetingJournalCard({ meeting, onChanged }) {
             {busy ? "Chargement…" : report !== null ? "Masquer le journal" : "Lire le journal"}
           </button> : null}
           {meeting.hasAudio ? (
-            report !== null && draftReport !== report
-              ? <span>Enregistrez les corrections avant de transcrire cette escale.</span>
+            busy || savingReport
+              ? <span>Patientez jusqu’à la fin du traitement du journal.</span>
+              : report !== null && draftReport !== report
+                ? <span>Enregistrez les corrections avant de transcrire cette escale.</span>
               : <a href={transcriptionHref(meeting)}>Transcrire cette escale</a>
           ) : null}
         </div>
@@ -164,6 +166,7 @@ function MeetingJournalCard({ meeting, onChanged }) {
             <>
               <textarea
                 aria-label="Journal de bord modifiable"
+                disabled={busy || savingReport}
                 value={draftReport}
                 onChange={(event) => setDraftReport(event.target.value)}
                 rows={18}

@@ -153,6 +153,7 @@ async function validateJournalWorkflow(browser) {
       validated.push(id); entries.find((item) => idOf(item) === id).hasValidatedReport = true;
       body = { status: "ok" };
     } else if (pathname === "/api/transcription/health") body = { status: "ok", service: "vogue-marry-transcription", localEngineReady: true, localModel: "modele_fictif", highPrecisionReady: false, pyannoteInstalled: false, localDiarizationReady: false, huggingFaceConfigured: false };
+    else if (/^\/api\/transcription\/escales\/[^/]+\/[^/]+\/job$/u.test(pathname)) body = { job: null };
     else if (pathname === "/api/transcription/escales") body = { escales: entries.filter((item) => item.hasAudio).map((item) => ({ ...item, id: idOf(item), participants: ["Voix fictive"], audioFileName: item.meetingDirName + ".wav" })) };
     else if (pathname.startsWith("/api/transcription/ancien_job_fictif")) {
       oldJobs.push(pathname);
@@ -166,8 +167,9 @@ async function validateJournalWorkflow(browser) {
     await page.goto("http://127.0.0.1:5173", { waitUntil: "domcontentloaded" });
     await page.getByLabel("Aller à une rubrique").selectOption("escales");
     const crew = page.getByRole("region", { name: "Équipe et invités", exact: true });
-    await crew.getByRole("checkbox", { name: /Membre fictif Alpha/u }).waitFor();
-    assert.equal(await page.getByLabel("Participants", { exact: true }).inputValue(), "Membre fictif Alpha, Membre fictif Beta");
+    await crew.getByLabel("Ajouter un intervenant", { exact: true }).waitFor();
+    await crew.getByLabel("Ajouter un intervenant", { exact: true }).selectOption("Membre fictif Alpha");
+    await crew.getByRole("button", { name: "Retirer Membre fictif Alpha", exact: true }).waitFor();
     // Vérifier le contraste réellement calculé, y compris aux deux extrémités
     // du dégradé papier, pour éviter de réintroduire une encre prévue pour fond sombre.
     const contrastChecks = await page.locator(".meetings-view .data-toolbar h3, .meetings-view .data-toolbar p, .meeting-setup > div > .data-kicker").evaluateAll((elements) => {
@@ -212,6 +214,7 @@ async function validateJournalWorkflow(browser) {
     const manual = page.locator(".meeting-card").filter({ has: page.getByRole("heading", { name: "Journal manuel fictif", exact: true }) });
     assert.equal(await manual.getByRole("button", { name: /^Valider(?: le journal)?$/u }).count(), 0);
     await manual.getByRole("button", { name: "Lire le journal", exact: true }).click();
+    await manual.getByRole("button", { name: "Corriger le journal", exact: true }).click();
     await manual.getByLabel("Journal de bord modifiable").waitFor();
     assert.equal(await manual.getByRole("button", { name: "Valider le journal", exact: true }).isEnabled(), true);
     await manual.getByRole("button", { name: "Valider le journal", exact: true }).click();
@@ -224,18 +227,18 @@ async function validateJournalWorkflow(browser) {
 
     const linked = page.locator(".meeting-card").filter({ has: page.getByRole("heading", { name: "Escale audio fictive A", exact: true }) });
     await linked.getByRole("button", { name: "Lire le journal", exact: true }).click();
+    await linked.getByRole("button", { name: "Corriger le journal", exact: true }).click();
     await linked.getByLabel("Journal de bord modifiable").fill("# Journal corrigé fictif\n\nDécision fictive relue.");
-    assert.equal(await linked.getByRole("link", { name: "Transcrire cette escale", exact: true }).count(), 0);
-    await linked.getByText("Enregistrez les corrections avant de transcrire cette escale.", { exact: true }).waitFor();
+    assert.equal(await linked.getByRole("link", { name: "Ouvrir les outils de transcription", exact: true }).count(), 0);
     await linked.getByRole("button", { name: "Enregistrer les corrections", exact: true }).click();
     await bounded(saveRequest, "sauvegarde différée du journal");
     assert.equal(await linked.getByLabel("Journal de bord modifiable").isDisabled(), true);
-    assert.equal(await linked.getByRole("link", { name: "Transcrire cette escale", exact: true }).count(), 0);
+    assert.equal(await linked.getByRole("link", { name: "Ouvrir les outils de transcription", exact: true }).count(), 0);
     assert.equal(await linked.getByRole("button", { name: "Valider le journal", exact: true }).isDisabled(), true);
     releaseSave();
     await linked.getByText("Corrections enregistrées dans la version de travail.", { exact: true }).waitFor();
     assert.deepEqual(saved, [idOf(entries[1])]);
-    const link = linked.getByRole("link", { name: "Transcrire cette escale", exact: true });
+    const link = linked.getByRole("link", { name: "Ouvrir les outils de transcription", exact: true });
     const href = await link.getAttribute("href");
     assert.equal(new URL(href, page.url()).searchParams.get("meeting"), idOf(entries[1]));
     await link.click();

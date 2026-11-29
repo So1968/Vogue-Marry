@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { initialLinkedMeeting, linkedMeetingId } from "./features/meetings/transcription-selection.js";
 import "./transcription-view.css";
 
 const API = (import.meta.env.VITE_VOGUE_MARRY_API || "http://127.0.0.1:8010").replace(/\/+$/u, "");
@@ -73,6 +74,11 @@ export default function TranscriptionView() {
   const [healthChecking, setHealthChecking] = useState(true);
   const [escales, setEscales] = useState([]);
   const [meetingId, setMeetingId] = useState("");
+  const meetingLinkRef = useRef({
+    search: typeof window === "undefined" ? "" : window.location.search,
+    selectionChanged: false,
+  });
+  const audioPreloadRef = useRef(null);
   const [manualParticipants, setManualParticipants] = useState("");
   const [mode, setMode] = useState("local");
   const [cloudConsent, setCloudConsent] = useState(false);
@@ -124,7 +130,10 @@ export default function TranscriptionView() {
       const response = await fetch(`${API}/api/transcription/escales`);
       if (!response.ok) return;
       const payload = await response.json();
-      setEscales(Array.isArray(payload.escales) ? payload.escales : []);
+      const loaded = Array.isArray(payload.escales) ? payload.escales : [];
+      setEscales(loaded);
+      const linkedId = initialLinkedMeeting(meetingLinkRef.current.search, loaded, meetingLinkRef.current.selectionChanged);
+      if (linkedId) setMeetingId(linkedId);
     } catch {
       // L'absence d'escales ne bloque pas l'import manuel d'un audio.
     }
@@ -147,6 +156,9 @@ export default function TranscriptionView() {
     refreshHealth();
     loadEscales();
 
+    // Un lien d'escale ouvre cette escale ; un ancien résultat reste récupérable
+    // depuis la page sans lien, mais n'est pas présenté comme celui de cette réunion.
+    if (linkedMeetingId(meetingLinkRef.current.search)) return;
     const savedJobId = window.localStorage.getItem(LAST_JOB_KEY);
     if (!savedJobId) return;
     (async () => {
@@ -174,6 +186,7 @@ export default function TranscriptionView() {
       return undefined;
     }
     const controller = new AbortController();
+    audioPreloadRef.current = controller;
     setFile(null);
     (async () => {
       try {
@@ -431,7 +444,7 @@ export default function TranscriptionView() {
         <div>
           <small>TRACES AUDIO · ESCALES</small>
           <h1>Transcription des réunions</h1>
-          <p>Matéo réutilise l’équipage déjà saisi dans l’escale pour reconnaître les voix.</p>
+          <p>L’escale réutilise les participants enregistrés. Après la transcription, revenez au journal pour le relire, compléter les décisions et actions, puis le valider.</p>
         </div>
       </header>
 
@@ -485,7 +498,7 @@ export default function TranscriptionView() {
 
         <div className="transcription-context">
           <span>Escale / réunion de Matéo</span>
-          <select value={meetingId} onChange={(event) => { setMeetingId(event.target.value); resetRun(); }}>
+          <select value={meetingId} onChange={(event) => { meetingLinkRef.current.selectionChanged = true; setMeetingId(event.target.value); resetRun(); }}>
             <option value="">Audio hors escale / participants à saisir manuellement</option>
             {escales.map((escale) => (
               <option key={escale.id} value={escale.id}>
@@ -499,7 +512,7 @@ export default function TranscriptionView() {
             <>
               <textarea
                 value={manualParticipants}
-                onChange={(event) => setManualParticipants(event.target.value)}
+                onChange={(event) => { meetingLinkRef.current.selectionChanged = true; setManualParticipants(event.target.value); }}
                 rows={3}
                 placeholder="Un nom par ligne, uniquement si l’audio n’est pas déjà rattaché à une escale."
               />
@@ -581,6 +594,8 @@ export default function TranscriptionView() {
             type="file"
             accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm,.mp4"
             onChange={(event) => {
+              meetingLinkRef.current.selectionChanged = true;
+              audioPreloadRef.current?.abort();
               setFile(event.target.files?.[0] || null);
               resetRun();
             }}

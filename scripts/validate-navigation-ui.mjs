@@ -1,3 +1,4 @@
+/* global document, innerWidth */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -57,7 +58,7 @@ async function prepare(browser) {
     else if (pathname === "/api/documents") body = { documents: [], pendingCount: 0 };
     else if (pathname === "/api/search") body = { results: [] };
     else if (pathname === "/api/transcription/escales") body = { escales: [] };
-    await route.fulfill({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:5173" }, body: JSON.stringify(body) });
+    await route.fulfill({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:5173", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" }, body: JSON.stringify(body) });
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));

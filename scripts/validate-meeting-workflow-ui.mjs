@@ -251,6 +251,7 @@ try {
   await crewRegion.getByRole("button", { name: "Retirer Invité fictif Delta", exact: true }).waitFor();
   assert.equal(exported, undefined, "Entrée dans Invités ne doit pas démarrer la capture.");
   assert.deepEqual(crew.members.map((member) => member.name), ["Membre fictif Alpha", "Membre fictif Beta"]);
+  await crewRegion.scrollIntoViewIfNeeded();
   await shot("participants-onglets-fictifs");
 
   await page.getByLabel("Île / projet").selectOption(projectSlug);
@@ -298,6 +299,7 @@ try {
     });
     assert.equal(geometry.documentOverflow, false, "Débordement global à " + width);
     assert.equal(geometry.stageOverflow, false, "Débordement du document à " + width);
+    if (width === 390) { await documentRegion.scrollIntoViewIfNeeded(); await shot("document-range-mobile-fictif"); }
   }
   await page.setViewportSize({ width: 1366, height: 900 });
   failLookup = true;

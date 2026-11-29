@@ -149,7 +149,11 @@ function MeetingJournalCard({ meeting, onChanged }) {
           {meeting.hasReport ? <button type="button" onClick={toggleReport} disabled={busy || savingReport}>
             {busy ? "Chargement…" : report !== null ? "Masquer le journal" : "Lire le journal"}
           </button> : null}
-          {meeting.hasAudio ? <a href={transcriptionHref(meeting)}>Transcrire cette escale</a> : null}
+          {meeting.hasAudio ? (
+            report !== null && draftReport !== report
+              ? <span>Enregistrez les corrections avant de transcrire cette escale.</span>
+              : <a href={transcriptionHref(meeting)}>Transcrire cette escale</a>
+          ) : null}
         </div>
       ) : null}
       {notice ? <p className="meeting-notice">{notice}</p> : null}

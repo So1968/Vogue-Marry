@@ -40,7 +40,7 @@ function DocumentCard({ document, projects, selectedProject, onProjectChange, on
           <div className="document-review-actions">
             <label>
               Valider dans l’île
-              <select value={selectedProject} onChange={(event) => onProjectChange(document.id, event.target.value)} disabled={busy}>
+              <select aria-label={`Île de classement pour ${document.fileName}`} value={selectedProject} onChange={(event) => onProjectChange(document.id, event.target.value)} disabled={busy}>
                 <option value="">Choisir une île</option>
                 {projects.map((project) => <option value={project.slug} key={project.slug}>{project.name}</option>)}
               </select>
@@ -166,7 +166,7 @@ export default function DocumentsView({ projects = [], initialProjectFilter = ""
       <div className="documents-toolbar">
         <label>
           Filtrer par île
-          <select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} disabled={busy === "upload"}>
+          <select aria-label="Filtrer par île" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} disabled={busy === "upload"}>
             <option value="">Toutes les îles</option>
             {projects.map((project) => <option value={project.slug} key={project.slug}>{project.name}</option>)}
           </select>

@@ -128,11 +128,19 @@ test("escale locale API : original finalisé, contrôle d’accès, doublons et 
   const oldDir = path.join(f.jobs, "tache_fictive_interrompue");
   fs.mkdirSync(oldDir);
   fs.writeFileSync(path.join(oldDir, "status.json"), JSON.stringify({ jobId: "tache_fictive_interrompue",
-    meetingId: MEETING_ID, state: "transcribing", progress: 44, createdAt: "2025-01-01T00:00:00Z" }));
+    meetingId: MEETING_ID, mode: "local", state: "transcribing", progress: 44, createdAt: "2025-01-01T00:00:00Z" }));
   const oldBytes = fs.readFileSync(path.join(oldDir, "status.json"));
   assert.equal((await (await f.request(f.endpoint + "/job")).json()).job.interrupted, true);
   assert.deepEqual(fs.readFileSync(path.join(oldDir, "status.json")), oldBytes);
-  const submitted = await Promise.all([f.submit(), f.submit()]);
+  const form = new FormData();
+  form.append("meetingId", MEETING_ID);
+  form.append("mode", "local");
+  form.append("audio", new Blob([AUDIO], { type: "audio/webm" }), "audio_original.webm");
+  const legacyUpload = async () => {
+    const response = await f.request("", { method: "POST", body: form });
+    return { status: response.status, body: await response.json() };
+  };
+  const submitted = await Promise.all([f.submit(), f.submit(), legacyUpload()]);
   assert.equal(new Set(submitted.map((item) => item.body.jobId)).size, 1);
   for (const response of submitted) {
     assert.ok([200, 202].includes(response.status));
@@ -159,6 +167,19 @@ test("escale locale API : original finalisé, contrôle d’accès, doublons et 
 test("escale locale API : résultat terminé réintégré, snapshot validé conservé et cache sans réécriture", { timeout: 60000 }, async (t) => {
   const f = await fixture(t);
   const seeded = f.seedDone();
+  const newerError = path.join(f.jobs, "tache_locale_fictive_plus_recente");
+  fs.mkdirSync(newerError);
+  fs.writeFileSync(path.join(newerError, "status.json"), JSON.stringify({
+    jobId: "tache_locale_fictive_plus_recente", meetingId: MEETING_ID, mode: "local",
+    state: "error", createdAt: "2027-01-01T00:00:00Z"
+  }));
+  const high = path.join(f.jobs, "tache_high_fictive_plus_recente");
+  fs.mkdirSync(high);
+  fs.writeFileSync(path.join(high, "status.json"), JSON.stringify({
+    jobId: "tache_high_fictive_plus_recente", meetingId: MEETING_ID, mode: "high",
+    state: "done", createdAt: "2028-01-01T00:00:00Z"
+  }));
+  assert.equal((await (await f.request(f.endpoint + "/job")).json()).job.jobId, "tache_locale_fictive_plus_recente");
   const validated = fs.readFileSync(path.join(f.meeting, "journal_de_bord_valide.md"));
   const repaired = await f.submit();
   assert.equal(repaired.status, 200);

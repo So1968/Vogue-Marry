@@ -1,0 +1,30 @@
+# Seuls les fichiers nécessaires à l'image entrent dans le contexte.
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src/
+!src/**
+!public/
+!public/**
+!backend/
+!backend/**
+!docker/
+!docker/**
+# Ne jamais embarquer données, secrets, caches ou enregistrements.
+**/.*
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/VOGUE-MERRY-DONNEES
+**/*.webm
+**/*.wav
+**/*.mp3
+**/*.m4a
+**/*.ogg
+**/*.opus
+**/*.flac
+**/*.aac
+**/*.part

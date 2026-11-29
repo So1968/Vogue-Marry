@@ -49,6 +49,8 @@ Le moteur 8011 exige un secret interne local ; l’interface et les diagnostics 
 
 ## Démarrage
 
+Pour un essai avec Docker Desktop, suivre [le guide Docker Windows](docs/ESSAI_DOCKER_WINDOWS.md).
+
 Pour Windows natif, suivre [la préparation Windows](docs/INSTALLATION_WINDOWS.md).
 
 Prérequis : Node **22.12 ou plus récent** (branche 22 LTS recommandée), Python 3

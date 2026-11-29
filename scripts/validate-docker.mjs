@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
+import http from "node:http";
 
 const project = "vogue-docker-test-" + randomUUID().slice(0, 8);
 const composeArgs = ["compose", "-p", project];
@@ -21,6 +22,20 @@ async function post(route, body, status = 201) {
   });
   assert.equal(response.status, status, await response.clone().text());
   return response.json();
+}
+// Utiliser HTTP brut : fetch peut remplacer Host et fausser le contrôle.
+function statusWithHeaders(extra) {
+  return new Promise((resolve, reject) => {
+    const req = http.get("http://127.0.0.1:5173/api/health", {
+      headers: { ...headers, ...extra },
+    }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode));
+      res.on("error", reject);
+    });
+    req.setTimeout(30000, () => req.destroy(new Error("Délai HTTP dépassé")));
+    req.on("error", reject);
+  });
 }
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 function syntheticWav() {
@@ -67,9 +82,9 @@ try {
     const response = await request(route);
     assert.equal(await response.text(), html, "Seul le frontend public doit être servi");
   }
-  assert.equal((await request("/api/health", { headers: { Host: "evil.invalid:5173" } })).status, 403);
-  assert.equal((await request("/api/health", { headers: { Origin: "https://evil.invalid" } })).status, 403);
-  assert.equal((await request("/api/health", { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal(await statusWithHeaders({ Host: "evil.invalid:5173" }), 403);
+  assert.equal(await statusWithHeaders({ Origin: "https://evil.invalid" }), 403);
+  assert.equal(await statusWithHeaders({ "Sec-Fetch-Site": "cross-site" }), 403);
 
   const name = "Recette Docker fictive";
   const created = await post("/api/projects", { name, description: "Donnees synthetiques uniquement" });
